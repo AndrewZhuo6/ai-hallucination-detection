@@ -37,7 +37,7 @@
 %
 % and set <dim> to something 5cm or larger.
 
-\title{Instructions for *ACL Proceedings}
+\title{AI Hallucination Detection Method Comparison}
 
 % Author information can be set in various styles:
 % For several authors from the same institution:
@@ -107,9 +107,11 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-This document is a supplement to the general instructions for *ACL authors. It contains instructions for using the \LaTeX{} style files for ACL conferences.
-The document itself conforms to its own specifications, and is therefore an example of what your manuscript should look like.
-These instructions should be used both for papers submitted for review and for final versions of accepted papers.
+Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
+we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic uncertainty (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
+Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
+having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic uncertainty performs best, with an accuracy of 86.4\%. In the controlled experiment on MedMCQA, SAPLMA achieves roughly the same accuracy as on MedHallu, while ITI-based steering 
+increases truthfulness by 20 percentage points. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness.
 \end{abstract}
 
 \section{Introduction}
@@ -122,7 +124,7 @@ an ACL bibliography style (\texttt{acl\_natbib.bst}),
 an example bibliography (\texttt{custom.bib}),
 and the bibliography for the ACL Anthology (\texttt{anthology.bib}).
 
-\section{Engines}
+\section{Related Work}
 
 To produce a PDF file, pdf\LaTeX{} is strongly recommended (over original \LaTeX{} plus dvips+ps2pdf or dvipdf).
 The style file \texttt{acl.sty} can also be used with
@@ -133,7 +135,7 @@ an example of how to use \texttt{acl.sty} with either
 lua\LaTeX{} or
 Xe\LaTeX{}.
 
-\section{Preamble}
+\section{Methodology}
 
 The first line of the file must be
 \begin{quote}
@@ -175,7 +177,7 @@ By default, the box containing the title and author names is set to the minimum 
 \end{quote}
 where \verb|<dim>| is replaced with a length. Do not set this length smaller than 5 cm.
 
-\section{Document Body}
+\section{Experimental Setup}
 
 \subsection{Footnotes}
 
@@ -323,7 +325,7 @@ This an example cross-reference to Equation~\ref{eq:example}.
 
 Use \verb|\appendix| before any appendix section to switch the section numbering over to letters. See Appendix~\ref{sec:appendix} for an example.
 
-\section{Bib\TeX{} Files}
+\section{Results}
 \label{sec:bibtex}
 
 Unicode cannot be used in Bib\TeX{} entries, and some ways of typing special characters can disrupt Bib\TeX's alphabetization. The recommended way of typing special characters is shown in Table~\ref{tab:accents}.
