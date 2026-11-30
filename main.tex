@@ -108,21 +108,36 @@
 \maketitle
 \begin{abstract}
 Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
-we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic uncertainty (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
+we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
 Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
-having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic uncertainty performs best, with an accuracy of 86.4\%. In the controlled experiment on MedMCQA, SAPLMA achieves roughly the same accuracy as on MedHallu, while ITI-based steering 
-increases truthfulness by 20 percentage points. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness.
+having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In the controlled experiment on MedMCQA, SAPLMA achieves roughly the same accuracy as on MedHallu, while ITI-based steering 
+increases truthfulness by 20 percentage points. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness. We further combine the four detectors into a 
+voting-based system, which achieves an accuracy of [XX]\%.
 \end{abstract}
 
 \section{Introduction}
 
-These instructions are for authors submitting papers to *ACL conferences using \LaTeX. They are not self-contained. All authors must follow the general instructions for *ACL proceedings,\footnote{\url{http://acl-org.github.io/ACLPUB/formatting.html}} and this document contains additional instructions for the \LaTeX{} style files.
+Large language models (LLMs) are increasingly used for complex and high-stakes tasks, from summarising documents to answering clinical questions. As their adoption grows, one of their best-known failures can no longer be overlooked: \emph{hallucination}, the generation of fluent and 
+confident content that is factually incorrect or unsupported \citep{10.1145/3571730}. In many applications a hallucination is an inconvenience, but in healthcare it can be dangerous. An incorrect dosage, a fabricated drug interaction, or a wrong diagnostic claim can lead to harmful 
+decisions and, in the worst case, put human lives at risk. Reliable hallucination detection is therefore a prerequisite for deploying LLMs safely in medical settings.
 
-The templates include the \LaTeX{} source of this document (\texttt{acl\_latex.tex}),
-the \LaTeX{} style file used to format it (\texttt{acl.sty}),
-an ACL bibliography style (\texttt{acl\_natbib.bst}),
-an example bibliography (\texttt{custom.bib}),
-and the bibliography for the ACL Anthology (\texttt{anthology.bib}).
+A wide range of detection methods has been proposed, and they differ mainly in how much access they require to the model. \emph{External verification} methods such as FActScore \citep{min-etal-2023-factscore} break a response into atomic facts and check each one against a knowledge source. 
+\emph{Black-box} methods such as SAC$^3$ \citep{zhang-etal-2023-sac3} need only the model's text output and detect hallucination through inconsistency across rephrased questions and different models. \emph{Grey-box} methods such as semantic entropy \citep{Farquhar2024} also use the 
+model's output probabilities to estimate uncertainty over meanings rather than individual tokens. \emph{White-box} methods such as SAPLMA \citep{azaria-mitchell-2023-internal} train a classifier on the model's hidden activations to predict whether a statement is true. Beyond detection, 
+Inference-Time Intervention (ITI) \citep{NEURIPS2023_81b83900} shows that the same internal representations can be used to steer a model towards more truthful outputs.
+
+However, these methods are usually evaluated in isolation, with different models, datasets, and access assumptions, and mostly on general-domain benchmarks. As a result, it remains unclear how they compare to one another in the medical domain, where the cost of an error is highest. Furthermore, 
+to the best of our knowledge, no existing work combines detectors from all four access levels into a single, unified system.
+
+In this work, we address these gaps. We evaluate FActScore, SAC$^3$, semantic entropy, and SAPLMA on MedHallu \citep{pandit-etal-2025-medhallu}, a benchmark of medical question--answer pairs containing hallucinated answers. We use MedMCQA \citep{pmlr-v174-pal22a} as a controlled setting to test 
+whether the white-box signal generalises beyond a single dataset. We then combine the four detectors into a voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
+
+\begin{itemize}
+    \item We compare hallucination detectors across four access levels (external, black-box, grey-box, and white-box) on medical hallucination.
+    \item We test whether white-box internal signals generalise, using MedMCQA as a controlled experiment.
+    \item We propose a voting-based system that unifies detectors from all four access levels into a single decision.
+    \item We investigate whether ITI steering reduces hallucination in the healthcare domain and measure its trade-offs.
+\end{itemize}
 
 \section{Related Work}
 
