@@ -110,9 +110,9 @@
 Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
 we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
 Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
-having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In the controlled experiment on MedMCQA, SAPLMA achieves roughly the same accuracy as on MedHallu, while ITI-based steering 
-increases truthfulness by 20 percentage points. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness. We further combine the four detectors into a 
-voting-based system, which achieves an accuracy of [XX]\%.
+having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
+and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering increases truthfulness by 20 percentage points, and a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest 
+that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness.
 \end{abstract}
 
 \section{Introduction}
@@ -129,254 +129,101 @@ Inference-Time Intervention (ITI) \citep{NEURIPS2023_81b83900} shows that the sa
 However, these methods are usually evaluated in isolation, with different models, datasets, and access assumptions, and mostly on general-domain benchmarks. As a result, it remains unclear how they compare to one another in the medical domain, where the cost of an error is highest. Furthermore, 
 to the best of our knowledge, no existing work combines detectors from all four access levels into a single, unified system.
 
-In this work, we address these gaps. We evaluate FActScore, SAC$^3$, semantic entropy, and SAPLMA on MedHallu \citep{pandit-etal-2025-medhallu}, a benchmark of medical question--answer pairs containing hallucinated answers. We use MedMCQA \citep{pmlr-v174-pal22a} as a controlled setting to test 
-whether the white-box signal generalises beyond a single dataset. We then combine the four detectors into a voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
+In this work, we address these gaps. We evaluate FActScore, SAC$^3$, semantic entropy, and SAPLMA on MedHallu \citep{pandit-etal-2025-medhallu}, a benchmark of medical question--answer pairs containing hallucinated answers. We use MedMCQA \citep{pmlr-v174-pal22a} to build a controlled experiment
+that separates the effects of answer format and medical domain on the white-box detector. We then combine the four detectors into a voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
 
 \begin{itemize}
     \item We compare hallucination detectors across four access levels (external, black-box, grey-box, and white-box) on medical hallucination.
-    \item We test whether white-box internal signals generalise, using MedMCQA as a controlled experiment.
+    \item We identify why white-box detection fails on medical answers, using controlled true/false statements built from MedMCQA.
     \item We propose a voting-based system that unifies detectors from all four access levels into a single decision.
     \item We investigate whether ITI steering reduces hallucination in the healthcare domain and measure its trade-offs.
 \end{itemize}
 
 \section{Related Work}
 
-To produce a PDF file, pdf\LaTeX{} is strongly recommended (over original \LaTeX{} plus dvips+ps2pdf or dvipdf).
-The style file \texttt{acl.sty} can also be used with
-lua\LaTeX{} and
-Xe\LaTeX{}, which are especially suitable for text in non-Latin scripts.
-The file \texttt{acl\_lualatex.tex} in this repository provides
-an example of how to use \texttt{acl.sty} with either
-lua\LaTeX{} or
-Xe\LaTeX{}.
-
 \section{Methodology}
-
-The first line of the file must be
-\begin{quote}
-\begin{verbatim}
-\documentclass[11pt]{article}
-\end{verbatim}
-\end{quote}
-
-To load the style file in the review version:
-\begin{quote}
-\begin{verbatim}
-\usepackage[review]{acl}
-\end{verbatim}
-\end{quote}
-For the final version, omit the \verb|review| option:
-\begin{quote}
-\begin{verbatim}
-\usepackage{acl}
-\end{verbatim}
-\end{quote}
-
-To use Times Roman, put the following in the preamble:
-\begin{quote}
-\begin{verbatim}
-\usepackage{times}
-\end{verbatim}
-\end{quote}
-(Alternatives like txfonts or newtx are also acceptable.)
-
-Please see the \LaTeX{} source of this document for comments on other packages that may be useful.
-
-Set the title and author using \verb|\title| and \verb|\author|. Within the author list, format multiple authors using \verb|\and| and \verb|\And| and \verb|\AND|; please see the \LaTeX{} source for examples.
-
-By default, the box containing the title and author names is set to the minimum of 5 cm. If you need more space, include the following in the preamble:
-\begin{quote}
-\begin{verbatim}
-\setlength\titlebox{<dim>}
-\end{verbatim}
-\end{quote}
-where \verb|<dim>| is replaced with a length. Do not set this length smaller than 5 cm.
 
 \section{Experimental Setup}
 
-\subsection{Footnotes}
+\section{Results}
+\label{sec:results}
 
-Footnotes are inserted with the \verb|\footnote| command.\footnote{This is a footnote.}
+\subsection{External Verification: FActScore}
 
-\subsection{Tables and figures}
+\subsection{Black-Box Detection: SAC$^3$}
 
-See Table~\ref{tab:accents} for an example of a table and its caption.
-\textbf{Do not override the default caption sizes.}
+\subsection{Grey-Box Detection: Semantic Entropy}
 
-\begin{table}
+\subsection{White-Box Detection: SAPLMA}
+
+We first verify our implementation on the true/false dataset of \citet{azaria-mitchell-2023-internal}. In leave-one-topic-out evaluation, the probe performs best at layer 21, with a mean held-out accuracy of 82.5\%,
+which is within the 71--83\% range reported in the original paper. This figure is slightly optimistic, as the layer was selected using the same scores.
+
+We then apply this classifier, without retraining, to MedHallu's reference answers for 250 test questions. Each question has one ground-truth answer (true) and one hallucinated answer (false), giving 500 balanced
+examples. SAPLMA reaches an accuracy of only 53.0\% at a tuned threshold of 0.48, essentially chance level. The probe that separates true from false general facts cannot separate true from false medical answers.
+
+Two factors could explain this failure. First, MedHallu answers are long, while SAPLMA reads only the hidden state of the last token and is trained on short statements. Second, medical facts differ from the general facts
+in the training data. Because MedHallu contains only long-form answers, it cannot separate these factors. We therefore build controlled true/false items in two domains: general items from the held-out topic of the
+original dataset, and 1{,}000 medical statements built from MedMCQA, with each question turned into one true and one false statement. Each item is presented in four formats, and the probe is always trained on short
+general statements. Table~\ref{tab:saplma-controls} shows the results.
+
+\begin{table}[t]
   \centering
-  \begin{tabular}{lc}
+  \small
+  \begin{tabular}{lcc}
     \hline
-    \textbf{Command} & \textbf{Output} \\
+    \textbf{Format}                   & \textbf{General} & \textbf{Medical} \\
     \hline
-    \verb|{\"a}|     & {\"a}           \\
-    \verb|{\^e}|     & {\^e}           \\
-    \verb|{\`i}|     & {\`i}           \\
-    \verb|{\.I}|     & {\.I}           \\
-    \verb|{\o}|      & {\o}            \\
-    \verb|{\'u}|     & {\'u}           \\
-    \verb|{\aa}|     & {\aa}           \\\hline
-  \end{tabular}
-  \begin{tabular}{lc}
-    \hline
-    \textbf{Command} & \textbf{Output} \\
-    \hline
-    \verb|{\c c}|    & {\c c}          \\
-    \verb|{\u g}|    & {\u g}          \\
-    \verb|{\l}|      & {\l}            \\
-    \verb|{\~n}|     & {\~n}           \\
-    \verb|{\H o}|    & {\H o}          \\
-    \verb|{\v r}|    & {\v r}          \\
-    \verb|{\ss}|     & {\ss}           \\
+    Short statement (training format) & 82.1             & 59.5 \\
+    QA, short                         & 83.4             & 61.9 \\
+    QA, long, claim at end            & 73.6             & 56.9 \\
+    QA, long, claim at start          & 50.8             & 50.9 \\
     \hline
   \end{tabular}
-  \caption{Example commands for accented characters, to be used in, \emph{e.g.}, Bib\TeX{} entries.}
-  \label{tab:accents}
+  \caption{\label{tab:saplma-controls}
+    SAPLMA accuracy (\%) by format and domain, at a threshold of 0.5. Both test sets are balanced (chance = 50\%). General: mean over the six leave-one-topic-out folds; medical: mean over three seeds.}
 \end{table}
 
-As much as possible, fonts in figures should conform
-to the document fonts. See Figure~\ref{fig:experiments} for an example of a figure and its caption.
+Three effects emerge. \emph{Claim position} has the largest effect: when the claim appears at the start of a long answer, accuracy falls to chance in both domains, because the final token no longer carries information
+about the claim. \emph{Length} also hurts: with the claim at the end, general accuracy drops from 83.4\% to 73.6\% but remains well above chance. \emph{Domain} matters independently: even in the training format, accuracy
+on medical statements is 59.5\%, compared with 82.1\% on general ones. Since MedHallu answers are long and may state their claim before the final sentence, these results are consistent with the chance-level accuracy above.
 
-Using the \verb|graphicx| package graphics files can be included within figure
-environment at an appropriate point within the text.
-The \verb|graphicx| package supports various optional arguments to control the
-appearance of the figure.
-You must include it explicitly in the \LaTeX{} preamble (after the
-\verb|\documentclass| declaration and before \verb|\begin{document}|) using
-\verb|\usepackage{graphicx}|.
+To remove the format problem, we ask Phi-3 to answer the 250 test questions in one short sentence that states its conclusion at the end (median length: 25 words). Because these answers are the model's own, they have no
+reference labels. An LLM judge (Claude) labels each answer against the MedHallu knowledge passage and ground truth, and team members spot-checked the labels. The result is 153 correct, 82 hallucinated, and 15 unclear
+answers; we exclude the unclear ones, leaving 235. On these answers, the original SAPLMA classifier reaches 65.1\%, exactly the majority-class baseline of always predicting ``correct''. The probe gives every answer a
+probability of being true of at least 0.634, so it flags no answer as hallucinated. Hallucinated answers are in fact scored slightly higher than correct ones on average (0.974 vs.\ 0.967; AUROC 0.44), so no
+threshold can do better.
 
-\begin{figure}[t]
-  \includegraphics[width=\columnwidth]{example-image-golden}
-  \caption{A figure with a caption that runs for more than one line.
-    Example image is usually available through the \texttt{mwe} package
-    without even mentioning it in the preamble.}
-  \label{fig:experiments}
-\end{figure}
+As a diagnostic, we test whether Phi-3's hidden states contain any signal about its own hallucinations. Phi-3 answers the 750 MedHallu training questions with the same prompt, and the judge labels them in the same way
+(432 correct, 274 hallucinated, 44 unclear). We train the same probe on these 706 answers and select the layer and threshold by five-fold cross-validation. Cross-validation accuracy ranges from 61.6\% to 63.9\% across
+layers, barely above the 61.2\% majority baseline. On the 235 test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline. Over five training seeds, the mean is 65.6\%, 
+and one seed falls below the baseline. This is no longer the original SAPLMA setup, which trains on generic true/false statements, so we report it only as a diagnostic. Even with in-domain training on the model's own 
+answers, the probe remains far below its 82.5\% accuracy on general facts.
 
-\begin{figure*}[t]
-  \includegraphics[width=0.48\linewidth]{example-image-a} \hfill
-  \includegraphics[width=0.48\linewidth]{example-image-b}
-  \caption {A minimal working example to demonstrate how to place
-    two images side-by-side.}
-\end{figure*}
-
-\subsection{Hyperlinks}
-
-Users of older versions of \LaTeX{} may encounter the following error during compilation:
-\begin{quote}
-\verb|\pdfendlink| ended up in different nesting level than \verb|\pdfstartlink|.
-\end{quote}
-This happens when pdf\LaTeX{} is used and a citation splits across a page boundary. The best way to fix this is to upgrade \LaTeX{} to 2018-12-01 or later.
-
-\subsection{Citations}
-
-\begin{table*}
+\begin{table}[t]
   \centering
-  \begin{tabular}{lll}
+  \small
+  \begin{tabular}{lcc}
     \hline
-    \textbf{Output}           & \textbf{natbib command} & \textbf{ACL only command} \\
+    \textbf{Setting}                     & \textbf{Acc.} & \textbf{Base.} \\
     \hline
-    \citep{Gusfield:97}       & \verb|\citep|           &                           \\
-    \citealp{Gusfield:97}     & \verb|\citealp|         &                           \\
-    \citet{Gusfield:97}       & \verb|\citet|           &                           \\
-    \citeyearpar{Gusfield:97} & \verb|\citeyearpar|     &                           \\
-    \citeposs{Gusfield:97}    &                         & \verb|\citeposs|          \\
+    General facts (held-out topics)      & 82.5          & 50.0 \\
+    MedHallu reference answers           & 53.0          & 50.0 \\
+    Phi-3 short answers                  & 65.1          & 65.1 \\
+    Phi-3 short answers, in-domain probe & 66.8          & 65.1 \\
     \hline
   \end{tabular}
-  \caption{\label{citation-guide}
-    Citation commands supported by the style file.
-    The style is based on the natbib package and supports all natbib citation commands.
-    It also supports commands defined in previous ACL style files for compatibility.
-  }
-\end{table*}
+  \caption{\label{tab:saplma-main}
+    SAPLMA accuracy (\%) at each step, with the baseline of chance (balanced sets) or always predicting the majority class (Phi-3's answers, 35\% hallucinated). The in-domain probe is a diagnostic trained on Phi-3's own
+labelled answers.}
+\end{table}
 
-Table~\ref{citation-guide} shows the syntax supported by the style files.
-We encourage you to use the natbib styles.
-You can use the command \verb|\citet| (cite in text) to get ``author (year)'' citations, like this citation to a paper by \citet{Gusfield:97}.
-You can use the command \verb|\citep| (cite in parentheses) to get ``(author, year)'' citations \citep{Gusfield:97}.
-You can use the command \verb|\citealp| (alternative cite without parentheses) to get ``author, year'' citations, which is useful for using citations within parentheses (e.g. \citealp{Gusfield:97}).
+Overall, SAPLMA fails on medical hallucination detection for three reasons: its last-token reading misses claims that appear early in long answers, its general-fact training does not transfer to medical facts, and
+Phi-3's hidden states barely separate its correct medical answers from its hallucinated ones.
 
-A possessive citation can be made with the command \verb|\citeposs|.
-This is not a standard natbib command, so it is generally not compatible
-with other style files.
-
-\subsection{References}
-
-\nocite{Ando2005,andrew2007scalable,rasooli-tetrault-2015}
-
-The \LaTeX{} and Bib\TeX{} style files provided roughly follow the American Psychological Association format.
-If your own bib file is named \texttt{custom.bib}, then placing the following before any appendices in your \LaTeX{} file will generate the references section for you:
-\begin{quote}
-\begin{verbatim}
-\bibliography{custom}
-\end{verbatim}
-\end{quote}
-
-You can obtain the complete ACL Anthology as a Bib\TeX{} file from \url{https://aclweb.org/anthology/anthology.bib.gz}.
-To include both the Anthology and your own .bib file, use the following instead of the above.
-\begin{quote}
-\begin{verbatim}
-\bibliography{anthology,custom}
-\end{verbatim}
-\end{quote}
-
-Please see Section~\ref{sec:bibtex} for information on preparing Bib\TeX{} files.
-
-\subsection{Equations}
-
-An example equation is shown below:
-\begin{equation}
-  \label{eq:example}
-  A = \pi r^2
-\end{equation}
-
-Labels for equation numbers, sections, subsections, figures and tables
-are all defined with the \verb|\label{label}| command and cross references
-to them are made with the \verb|\ref{label}| command.
-
-This an example cross-reference to Equation~\ref{eq:example}.
-
-\subsection{Appendices}
-
-Use \verb|\appendix| before any appendix section to switch the section numbering over to letters. See Appendix~\ref{sec:appendix} for an example.
-
-\section{Results}
-\label{sec:bibtex}
-
-Unicode cannot be used in Bib\TeX{} entries, and some ways of typing special characters can disrupt Bib\TeX's alphabetization. The recommended way of typing special characters is shown in Table~\ref{tab:accents}.
-
-Please ensure that Bib\TeX{} records contain DOIs or URLs when possible, and for all the ACL materials that you reference.
-Use the \verb|doi| field for DOIs and the \verb|url| field for URLs.
-If a Bib\TeX{} entry has a URL or DOI field, the paper title in the references section will appear as a hyperlink to the paper, using the hyperref \LaTeX{} package.
+\section{Conclusion}
 
 \section*{Limitations}
-
-This document does not cover the content requirements for ACL or any
-other specific venue.  Check the author instructions for
-information on
-maximum page lengths, the required ``Limitations'' section,
-and so on.
-
-\section*{Acknowledgments}
-
-This document has been adapted
-by Steven Bethard, Ryan Cotterell and Rui Yan
-from the instructions for earlier ACL and NAACL proceedings, including those for
-ACL 2019 by Douwe Kiela and Ivan Vuli\'{c},
-NAACL 2019 by Stephanie Lukin and Alla Roskovskaya,
-ACL 2018 by Shay Cohen, Kevin Gimpel, and Wei Lu,
-NAACL 2018 by Margaret Mitchell and Stephanie Lukin,
-Bib\TeX{} suggestions for (NA)ACL 2017/2018 from Jason Eisner,
-ACL 2017 by Dan Gildea and Min-Yen Kan,
-NAACL 2017 by Margaret Mitchell,
-ACL 2012 by Maggie Li and Michael White,
-ACL 2010 by Jing-Shin Chang and Philipp Koehn,
-ACL 2008 by Johanna D. Moore, Simone Teufel, James Allan, and Sadaoki Furui,
-ACL 2005 by Hwee Tou Ng and Kemal Oflazer,
-ACL 2002 by Eugene Charniak and Dekang Lin,
-and earlier ACL and EACL formats written by several people, including
-John Chen, Henry S. Thompson and Donald Walker.
-Additional elements were taken from the formatting instructions of the \emph{International Joint Conference on Artificial Intelligence} and the \emph{Conference on Computer Vision and Pattern Recognition}.
 
 % Bibliography entries for the entire Anthology, followed by custom entries
 %\bibliography{custom,anthology-overleaf-1,anthology-overleaf-2}
@@ -388,7 +235,5 @@ Additional elements were taken from the formatting instructions of the \emph{Int
 
 \section{Example Appendix}
 \label{sec:appendix}
-
-This is an appendix.
 
 \end{document}
