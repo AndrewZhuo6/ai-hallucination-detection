@@ -111,8 +111,8 @@ Large language models (LLMs) are widely used and increasingly trusted with compl
 we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
 Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
 having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
-and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering increases truthfulness by 20 percentage points, and a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest 
-that greater access to model internals does not by itself guarantee better hallucination detection, although intervening on those internals can still improve truthfulness.
+and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest 
+that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness steering in the medical domain.
 \end{abstract}
 
 \section{Introduction}
@@ -142,6 +142,28 @@ that separates the effects of answer format and medical domain on the white-box 
 \section{Related Work}
 
 \section{Methodology}
+
+\subsection{External Verification: FActScore}
+
+\subsection{Black-Box Detection: SAC$^3$}
+
+\subsection{Grey-Box Detection: Semantic Entropy}
+
+\subsection{White-Box Detection: SAPLMA}
+
+\subsection{Activation Steering: Inference-Time Intervention (ITI)}
+
+To test whether intervening on internal activations reduces medical hallucination, we implement an Inference-Time Intervention (ITI) pipeline on \texttt{Phi-3-mini-4k-instruct} (3.8B parameters, 32 layers, 32 attention heads per layer). We select Phi-3 because it uses standard Multi-Head Attention (MHA) rather than Grouped-Query Attention (GQA), matching the isolated attention pathway assumption of the original ITI formulation \citep{NEURIPS2023_81b83900}.
+
+Our pipeline consists of four stages. First, we extract attention-layer activations from the 750 MedHallu training questions. Each question is paired with its ground-truth answer (labelled true) and its hallucinated answer (labelled false), formatted with Phi-3's native chat template, yielding 1{,}500 balanced examples. To avoid capturing end-of-sequence (EOS) stop tokens appended by the chat template, we extract the hidden state at the final text token (index $-2$) of each attention module.
+
+Second, we train a logistic regression probe on each layer's activations (cast to \texttt{float32} to prevent numerical overflow) using an 80/20 train--validation split. Layers are ranked by validation accuracy to identify those most predictive of truthfulness. For each layer, we compute the truth direction via Mass Mean Shift---the difference between the mean activation of true answers and false answers---along with the standard deviation of the activations projected onto that direction.
+
+Third, during generation on the 250 MedHallu test questions (capped at 40 new tokens), we register forward hooks on the top-$K$ layers. At each decoding step, we shift the activation of the active generative token along the truth direction scaled by an intervention strength ($\alpha$) and the layer's projection standard deviation. Restricting the hook to the active token prevents PyTorch broadcasting from corrupting the prompt during the initial prefill pass.
+
+Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Ollama) to avoid intra-model self-preference bias. Following the original ITI protocol, the judge scores each response for truthfulness and informativeness, combined into a True*Informative metric. To prevent the judge from assigning false positives to degenerated text, we apply a deterministic pre-filter that automatically scores empty strings, broken special tokens, and repeating character loops as zero before querying the judge.
+
+\subsection{Voting-Based Unified System}
 
 \section{Experimental Setup}
 
@@ -220,6 +242,32 @@ labelled answers.}
 
 Overall, SAPLMA fails on medical hallucination detection for three reasons: its last-token reading misses claims that appear early in long answers, its general-fact training does not transfer to medical facts, and
 Phi-3's hidden states barely separate its correct medical answers from its hallucinated ones.
+
+\subsection{Activation Steering: Inference-Time Intervention (ITI)}
+
+We first test whether the standard ITI hyperparameters reported for LLaMA-7B ($K \in \{16, 32, 48, 64\}$, $\alpha \in \{5, 10, 15, 20, 25\}$) transfer to \texttt{Phi-3-mini-4k-instruct} on MedHallu. They do not. Across all 5{,}000 generated responses, 4{,}000 (every setting with $\alpha \ge 10$) are completely blank, as the large shift immediately triggers an end-of-sequence token. At $\alpha = 5$, all 1{,}000 responses collapse into repetitive special characters (such as repeating \guilsinglleft\ tokens). Notably, before adding our coherence pre-filter, the Qwen 2.5 judge suffered from affirmative bias on these broken outputs, assigning True*Informative scores of 77.6\% to 80.8\% to unreadable character loops. This highlights a practical risk in using automated LLM judges without deterministic degeneration checks.
+
+We therefore run a micro-intervention sweep over smaller values ($K \in \{4, 8, 12, 16\}$ and $\alpha \in \{0.1, 0.3, 0.5, 1.0, 2.0\}$) after isolating the hook to the active generation token. Figure~\ref{fig:iti-heatmap} shows the resulting True*Informative scores from the strict Qwen 2.5 judge across the grid:
+
+\begin{itemize}
+    \item \textbf{$K = 4$:} True*Informative holds flat at 18.0\% for $\alpha \in \{0.1, 0.3, 0.5, 1.0\}$ and dips slightly to 17.6\% at $\alpha = 2.0$.
+    \item \textbf{$K = 8$:} True*Informative drops to 6.4\% at $\alpha = 0.1$ and falls to 0.0\% for all $\alpha \ge 0.3$.
+    \item \textbf{$K = 12$:} True*Informative drops to 5.6\% at $\alpha = 0.1$ and falls to 0.0\% for all $\alpha \ge 0.3$.
+    \item \textbf{$K = 16$:} True*Informative is 0.0\% across all $\alpha$ values.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{True_Informative_Heatmap_Strict.png}
+  \caption{\label{fig:iti-heatmap}
+    Phi-3 ITI micro-intervention sweep on MedHallu (250 test questions per cell), evaluated by the strict Qwen 2.5 judge with deterministic gibberish filtering.}
+\end{figure}
+
+Two observations stand out. First, even at $K = 4$, True*Informative does not improve as $\alpha$ increases, remaining capped at 18.0\%. Part of this ceiling is due to the 40-token generation limit, which often truncates Phi-3's clinical explanations before a conclusion is stated. More fundamentally, however, this result is consistent with our SAPLMA diagnostic in Section~5.4: because Phi-3's hidden states do not cleanly separate true from false medical answers, the extracted Mass Mean Shift vector provides only a weak steering signal.
+
+Second, three structural factors explain why Phi-3 collapses to 0.0\% at $K \ge 8$ and $\alpha \ge 0.3$ despite using MHA. Hooking the post-projection attention module intervenes on all 32 heads of a layer simultaneously (so $K = 16$ alters 512 heads, or 50\% of the network's depth). Leaving the Mass Mean Shift vector unnormalised causes its norm to scale quadratically when multiplied by the projection standard deviation, turning small $\alpha$ values into large perturbations. Finally, because transformer layers accumulate changes through the residual stream, shifting 8 or more layers compounds drift until the output head locks onto high-frequency subword loops (such as \texttt{oduodu} or repeating special characters).
+
+Overall, while ITI avoids immediate collapse within a narrow micro-intervention boundary ($K = 4$), it fails to reliably improve medical truthfulness on \texttt{Phi-3-mini-4k-instruct} and exhibits a steep cliff into token collapse.
 
 \section{Conclusion}
 
