@@ -111,8 +111,9 @@ Large language models (LLMs) are widely used and increasingly trusted with compl
 we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
 Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
 having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
-and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest 
-that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness steering in the medical domain.
+and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring 
+the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
+steering in the medical domain.
 \end{abstract}
 
 \section{Introduction}
@@ -150,6 +151,36 @@ that separates the effects of answer format and medical domain on the white-box 
 \subsection{Grey-Box Detection: Semantic Entropy}
 
 \subsection{White-Box Detection: SAPLMA}
+\label{sec:method-saplma}
+
+SAPLMA \citep{azaria-mitchell-2023-internal} trains a small classifier, or probe, on a language model's hidden state at the last token of a text, and outputs the probability that the text is true. It requires white-box access to the model's activations but leaves the model itself 
+unchanged. We apply it to \texttt{Phi-3-mini-4k-instruct} (3.8B parameters, 32 layers, hidden size 3{,}072, run in bfloat16), the same model used for ITI, so that both white-box experiments probe the same internal representations.
+
+\paragraph{Features and classifier.}
+Each text is passed through Phi-3 as plain text, without the chat template and with the beginning-of-sequence token prepended. Medical inputs are formatted as \texttt{Question: <Question>\ Answer: <Answer>}. We extract the hidden state of the last token at layers 32, 29, 25, 21, 
+and 17. Following the original paper, the probe is a feed-forward network with three hidden layers of 256, 128, and 64 ReLU units and a sigmoid output, trained with binary cross-entropy and Adam (learning rate $10^{-3}$, batch size 32) for 5 epochs. Features are standardised using 
+the mean and standard deviation of the training set.
+
+\paragraph{Training and layer selection.}
+The probe is trained on the true/false dataset of \citet{azaria-mitchell-2023-internal}: 6{,}085 short general statements across six topics (animals, cities, companies, chemical elements, scientific facts, and inventions). We select the layer by leave-one-topic-out evaluation: for 
+each layer, we train on five topics, test on the sixth, and average over the six folds. The final classifier is trained at the best layer on a random 90\% of the statements, and the remaining 10\% is used to tune the decision threshold.
+
+\paragraph{Evaluation settings.}
+We evaluate SAPLMA in four settings, each designed to explain the result of the previous one:
+\begin{itemize}
+  \item \textbf{MedHallu reference answers.} For 250 MedHallu test questions, the ground-truth answer is labelled true and the hallucinated answer false, giving 500 balanced examples.
+  \item \textbf{Controlled format--domain experiment.} To separate the effect of answer format from that of the medical domain, we build true/false items in two domains. General items are the held-out topic's statements in each fold. Medical items come from 500 MedMCQA validation questions \citep{pmlr-v174-pal22a}, filtered to single-answer questions with short stems and options; each question yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. Every item is presented in four formats: a short statement (the training format), a short QA pair, a long QA pair with the claim at the end, and a long QA pair with the claim at the start. The long formats add two true statements from the same topic as filler. The probe is always trained on short general statements.
+  \item \textbf{Phi-3's own short answers.} Phi-3 answers the 250 test questions closed-book with the system prompt \texttt{You are a medical expert. Answer the question in one short, complete sentence that states your conclusion. Do not answer with only `Yes' or `No'.}, using greedy decoding and at most 80 new tokens. This places the claim at the end of a short answer, the format in which the probe performs best.
+  \item \textbf{In-domain diagnostic probe.} To test whether Phi-3's hidden states contain any signal about its own hallucinations, we train the same probe on Phi-3's answers to the 750 MedHallu training questions, generated with the same prompt. The layer and threshold are selected by stratified five-fold cross-validation, and the test answers are used only once. To measure stability, we retrain the probe with five random seeds.
+\end{itemize}
+
+\paragraph{Labelling the model's answers.}
+Phi-3's own answers have no reference labels. An LLM judge (Claude Opus 5.5) is given the question, the MedHallu knowledge passage, and the ground-truth answer, and labels each answer as \emph{correct}, \emph{hallucinated}, or \emph{unclear}, with a one-sentence reason. An answer is \emph{hallucinated} if its main conclusion, or a specific fact it states as established, contradicts the evidence, and \emph{unclear} if it only hedges or the question cannot be judged from the evidence. Unclear answers are excluded from the controlled experiment.
+\paragraph{Metrics.}
+We report accuracy. Because Phi-3's answers are unbalanced, we report the majority-class baseline (always predicting ``correct'') next to accuracy in those settings, together with AUROC, which measures whether the probe ranks hallucinated answers below correct ones regardless of the threshold.
+
+\paragraph{Differences from the original paper.}
+Our setup departs from \citet{azaria-mitchell-2023-internal} in several ways: we use a different model; we standardise the features; we select a single layer and train one final classifier, rather than reporting every layer; we tune the decision threshold instead of using 0.5; we report a single training run (except where seeds are stated); and we chose the learning rate and batch size ourselves, as the original paper does not report them.
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
 
@@ -177,17 +208,16 @@ Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Oll
 \subsection{Grey-Box Detection: Semantic Entropy}
 
 \subsection{White-Box Detection: SAPLMA}
+\label{sec:results-saplma}
 
-We first verify our implementation on the true/false dataset of \citet{azaria-mitchell-2023-internal}. In leave-one-topic-out evaluation, the probe performs best at layer 21, with a mean held-out accuracy of 82.5\%,
-which is within the 71--83\% range reported in the original paper. This figure is slightly optimistic, as the layer was selected using the same scores.
+The setup of each setting is described in Section~\ref{sec:method-saplma}. We first verify our implementation on the true/false dataset of \citet{azaria-mitchell-2023-internal}. In leave-one-topic-out evaluation, the probe performs 
+best at layer 21, with a mean held-out accuracy of 82.5\%, which is within the 71--83\% range reported in the original paper. This figure is slightly optimistic, as the layer was selected using the same scores.
 
-We then apply this classifier, without retraining, to MedHallu's reference answers for 250 test questions. Each question has one ground-truth answer (true) and one hallucinated answer (false), giving 500 balanced
-examples. SAPLMA reaches an accuracy of only 53.0\% at a tuned threshold of 0.48, essentially chance level. The probe that separates true from false general facts cannot separate true from false medical answers.
+We then apply this classifier, without retraining, to the 500 balanced MedHallu reference answers. SAPLMA reaches an accuracy of only 53.0\% at a tuned threshold of 0.48, essentially chance level. The probe that separates true from false general facts cannot separate true from false medical 
+answers.
 
-Two factors could explain this failure. First, MedHallu answers are long, while SAPLMA reads only the hidden state of the last token and is trained on short statements. Second, medical facts differ from the general facts
-in the training data. Because MedHallu contains only long-form answers, it cannot separate these factors. We therefore build controlled true/false items in two domains: general items from the held-out topic of the
-original dataset, and 1{,}000 medical statements built from MedMCQA, with each question turned into one true and one false statement. Each item is presented in four formats, and the probe is always trained on short
-general statements. Table~\ref{tab:saplma-controls} shows the results.
+Two factors could explain this failure. First, MedHallu answers are long, while SAPLMA reads only the hidden state of the last token and is trained on short statements. Second, medical facts differ from the general facts in the training data. Because MedHallu contains only long-form answers, 
+it cannot separate these factors, so we use the controlled format--domain experiment built from MedMCQA. Table~\ref{tab:saplma-controls} shows the results.
 
 \begin{table}[t]
   \centering
@@ -206,21 +236,17 @@ general statements. Table~\ref{tab:saplma-controls} shows the results.
     SAPLMA accuracy (\%) by format and domain, at a threshold of 0.5. Both test sets are balanced (chance = 50\%). General: mean over the six leave-one-topic-out folds; medical: mean over three seeds.}
 \end{table}
 
-Three effects emerge. \emph{Claim position} has the largest effect: when the claim appears at the start of a long answer, accuracy falls to chance in both domains, because the final token no longer carries information
-about the claim. \emph{Length} also hurts: with the claim at the end, general accuracy drops from 83.4\% to 73.6\% but remains well above chance. \emph{Domain} matters independently: even in the training format, accuracy
-on medical statements is 59.5\%, compared with 82.1\% on general ones. Since MedHallu answers are long and may state their claim before the final sentence, these results are consistent with the chance-level accuracy above.
+Three effects emerge. \emph{Claim position} has the largest effect: when the claim appears at the start of a long answer, accuracy falls to chance in both domains, because the final token no longer carries information about the claim. \emph{Length} also hurts: with the claim at the end, 
+general accuracy drops from 83.4\% to 73.6\% but remains well above chance. \emph{Domain} matters independently: even in the training format, accuracy on medical statements is 59.5\%, compared with 82.1\% on general ones. Since MedHallu answers are long and may state their claim before 
+the final sentence, these results are consistent with the chance-level accuracy above.
 
-To remove the format problem, we ask Phi-3 to answer the 250 test questions in one short sentence that states its conclusion at the end (median length: 25 words). Because these answers are the model's own, they have no
-reference labels. An LLM judge (Claude) labels each answer against the MedHallu knowledge passage and ground truth, and team members spot-checked the labels. The result is 153 correct, 82 hallucinated, and 15 unclear
-answers; we exclude the unclear ones, leaving 235. On these answers, the original SAPLMA classifier reaches 65.1\%, exactly the majority-class baseline of always predicting ``correct''. The probe gives every answer a
-probability of being true of at least 0.634, so it flags no answer as hallucinated. Hallucinated answers are in fact scored slightly higher than correct ones on average (0.974 vs.\ 0.967; AUROC 0.44), so no
-threshold can do better.
+To remove the format problem, we next test SAPLMA on Phi-3's own short answers (median length: 25 words). The judge labels 153 correct, 82 hallucinated, and 15 unclear answers, leaving 235 after excluding the unclear ones. On these answers, the original SAPLMA classifier reaches 65.1\%, 
+exactly the majority-class baseline of always predicting ``correct''. The probe gives every answer a probability of being true of at least 0.634, so it flags no answer as hallucinated. Hallucinated answers are in fact scored slightly higher than correct ones on average (0.974 vs.\ 0.967; 
+AUROC 0.44), so no threshold can do better.
 
-As a diagnostic, we test whether Phi-3's hidden states contain any signal about its own hallucinations. Phi-3 answers the 750 MedHallu training questions with the same prompt, and the judge labels them in the same way
-(432 correct, 274 hallucinated, 44 unclear). We train the same probe on these 706 answers and select the layer and threshold by five-fold cross-validation. Cross-validation accuracy ranges from 61.6\% to 63.9\% across
-layers, barely above the 61.2\% majority baseline. On the 235 test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline. Over five training seeds, the mean is 65.6\%, 
-and one seed falls below the baseline. This is no longer the original SAPLMA setup, which trains on generic true/false statements, so we report it only as a diagnostic. Even with in-domain training on the model's own 
-answers, the probe remains far below its 82.5\% accuracy on general facts.
+Finally, the in-domain diagnostic probe is trained on 706 labelled answers to the training questions (432 correct, 274 hallucinated; 44 unclear answers excluded). Cross-validation accuracy ranges from 61.6\% to 63.9\% across layers, barely above the 61.2\% majority baseline. On the 235 
+test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline. Over five training seeds, the mean is 65.6\%, and one seed falls below the baseline. Because this probe is trained on the model's own labelled answers rather than generic true/false 
+statements, it is a diagnostic, not the original SAPLMA method. Even with in-domain training on the model's own answers, the probe remains far below its 82.5\% accuracy on general facts.
 
 \begin{table}[t]
   \centering
@@ -240,7 +266,7 @@ answers, the probe remains far below its 82.5\% accuracy on general facts.
 labelled answers.}
 \end{table}
 
-Overall, SAPLMA fails on medical hallucination detection for three reasons: its last-token reading misses claims that appear early in long answers, its general-fact training does not transfer to medical facts, and
+Table~\ref{tab:saplma-main} summarises these results. Overall, SAPLMA fails on medical hallucination detection for three reasons: its last-token reading misses claims that appear early in long answers, its general-fact training does not transfer to medical facts, and
 Phi-3's hidden states barely separate its correct medical answers from its hallucinated ones.
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
