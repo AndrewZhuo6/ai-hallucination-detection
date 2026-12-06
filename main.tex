@@ -149,6 +149,10 @@ that separates the effects of answer format and medical domain on the white-box 
 \subsection{Black-Box Detection: SAC$^3$}
 
 \subsection{Grey-Box Detection: Semantic Entropy}
+\label{sec:method-semantic-entropy}
+
+The implementation of semantic entropy in this experiment follows a similar workflow with the initial semantic entropy method demonstrated by \citet{kuhn23} Kuhn et al. (2023). 
+The method includes generating multiple answers for each question, calculating each answer token-probability, semantic-based clustering using DeBerta’s bidirectional entailment, calculating each cluster’s probability, and computing the final entropy value. 
 
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:method-saplma}
