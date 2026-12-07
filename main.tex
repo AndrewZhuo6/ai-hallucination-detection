@@ -256,7 +256,7 @@ This ensures that strong pairs are prioritized in the merge from top to bottom. 
 \end{enumerate}
 
 \paragraph{Uncertainty estimators and evaluation protocol.}
-Given the resulting partition $\mathcal{C} = \{C_1, \dots, C_K\}$ (bounded by a maximum possible entropy of $\ln(5) \approx 1.61$ nats when all five samples disagree), we compute both \textbf{Continuous Semantic Entropy} ($\text{SE}_{\text{cont}}$) over summed cluster probabilities $P(C_k \mid x) = \sum_{s_i \in C_k} \hat{p}_i$ and \textbf{Discrete Semantic Entropy} ($\text{SE}_{\text{disc}}$) over empirical cluster frequencies $\hat{P}(C_k) = |C_k| / M$:
+Given the resulting partition $\mathcal{C} = \{C_1, \dots, C_K\}$ (maximum possible entropy is $\ln(M=5) \approx 1.61$ nats when all five samples disagree), we compute both continuous semantic entropy ($\text{SE}_{\text{cont}}$) over summed cluster probabilities $P(C_k \mid x) = \sum_{s_i \in C_k} \hat{p}_i$ and discrete semantic entropy ($\text{SE}_{\text{disc}}$) over empirical cluster frequencies $\hat{P}(C_k) = |C_k| / M$:
 \begin{equation}
 \begin{aligned}
     \text{SE}_{\text{cont}}(x)
@@ -275,7 +275,7 @@ H_{\text{unnorm}} &= -\frac{1}{M}\sum_{i=1}^{M}\sum_{k}
 \end{equation*}
 For comparison, we also evaluate three clustering baselines: Anchor-Only Non-Defeating SE, Strict Bidirectional Anchor SE, and Complete-Linkage All-Pairs SE.
 
-Because medical QA responses are free-form, post-hoc factuality is graded contrastively using \texttt{nli-deberta-v3-large} against both MedHallu's \texttt{Ground Truth} ($g$) and \texttt{Hallucinated Answer} ($h$) references. Defining alignment scores $\text{score}_g = e_g - c_g$ and $\text{score}_h = e_h - c_h$, a response is labeled factually correct if $\text{score}_g \ge \text{score}_h - 0.05$ and $c_g < 0.50$. Crucially, neither the generator nor the semantic entropy detector ever accesses $g$ or $h$ prior to this final grading stage. Detection quality is quantified via \textbf{AUROC} (hallucination discrimination) and \textbf{AURAC} (Area Under the Rejection Accuracy Curve across 100\% down to 10\% of questions answered).
+After taking the QA response with the highest probability among all clusters and members, the response is graded using \texttt{nli-deberta-v3-large} against both MedHallu's \texttt{Ground Truth} ($g$) and \texttt{Hallucinated Answer} ($h$) references. Defining alignment scores $\text{score}_g = e_g - c_g$ and $\text{score}_h = e_h - c_h$, a response is labeled factually correct if $\text{score}_g \ge \text{score}_h - 0.05$ and $c_g < 0.50$. The detection quality is presented via AUROC and AURAC.
 
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:method-saplma}
@@ -391,84 +391,50 @@ Tuning on the dev split gave small gains (Table~\ref{tab:sac3-tuning}). In round
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:results-semantic-entropy}
 
-\paragraph{Mitigating multi-clause over-splitting.}
-Comparing clustering regimes on the same $N = 250$ MedHallu generations reveals that standard NLI clustering breaks down severely on multi-clause clinical text (Table~\ref{tab:clustering-ablation}). Under Strict Bidirectional NLI, only $1.6\%$ of questions ($n=4$) achieve unanimous consensus ($K=1$), while $91.6\%$ ($n=229$) fragment into three or more clusters ($K \ge 3$), causing $95.6\%$ of all answers to be rejected at the $\text{SE} > 0.50$ confabulation cutoff. Relaxing the criterion to Non-Defeating NLI \citep{Farquhar2024} improves unanimity to $16.4\%$ ($n=41$), yet still leaves $53.6\%$ ($n=134$) in $K \ge 3$ and rejects $72.0\%$ of responses.
+Standard NLI clustering breaks down on multi-clause medical responses in MedHallu ($N = 250$, $M = 5$). Under Strict Bidirectional NLI, only 1.6\% of questions ($n = 4$) achieve unanimous agreement ($K = 1$), causing 95.6\% of answers to be rejected at the $\text{SE} > 0.50$ cutoff. Non-Defeating NLI \citep{Farquhar2024} improves unanimity to 16.4\% ($n = 41$), but still rejects 72.0\% of responses (6.4\% rescue). By contrast, our Two-Pass All-Pairs Contradiction Veto consolidates benign clinical paraphrases while preserving genuine conflicts, raising $K = 1$ unanimity to 72.0\% ($n = 180$, 18.4\% rejected, 31.6\% rescue) at $T = 0.9$ and 79.6\% ($n = 199$, 20.4\% rejected, 37.6\% rescue) in the Stage~4 evaluation split.
 
-In contrast, our Two-Pass All-Pairs Contradiction Veto consolidates benign multi-clause paraphrases while preserving genuine clinical conflicts. At $T = 0.9$, unanimous agreement ($K=1$) rises to $72.0\%$ ($n=180$), minor splits ($K=2$) account for $25.6\%$ ($n=64$), and severe confabulations ($K \ge 3$) are isolated to $2.4\%$ ($n=6$, comprising $1.6\%$ at $K=3$ and $0.8\%$ at $K=4$), yielding an $18.4\%$ unsupervised rejection rate ($81.6\%$ accepted). In the Stage~4 evaluation split, unanimity reaches $79.6\%$ ($n=199$), with $18.0\%$ ($n=45$) at $K=2$, $2.4\%$ ($n=6$) at $K=3$, and a $20.4\%$ rejection rate. Most notably, \emph{Paraphrase Rescue}—the proportion of questions achieving $K=1$ despite exhibiting above-median naive token-level entropy—increases from $0.8\%$ (Strict NLI) and $6.4\%$ (Non-Defeating NLI) to $31.6\%$ ($T=0.9$) and $37.6\%$ (Stage~4), confirming strong paraphrase invariance.
+On the Stage~4 supervised benchmark, \texttt{Phi-3-mini-4k-instruct} achieves a base QA accuracy of 86.4\% (13.6\% hallucination rate). Table~\ref{tab:auroc-aurac} compares hallucination detection across all five uncertainty estimators. Both lexical baselines perform near random chance (0.500), with normalised token entropy at 0.515 AUROC (0.866 AURAC) and unnormalised entropy at 0.516 AUROC (0.868 AURAC). Our Two-Pass Semantic Entropy achieves the strongest performance at 0.606 AUROC and 0.891 AURAC (+0.091 AUROC and +0.025 AURAC over normalised token entropy), outperforming both Anchor-Only SE (0.586 AUROC, 0.884 AURAC) and Complete-Linkage SE (0.466 AUROC, 0.854 AURAC). Selectively abstaining on the top 20\% highest-entropy queries lifts effective QA accuracy from 86.4\% to 89.4\%.
 
-\begin{table*}[t]
-\centering
-\small
-\setlength{\tabcolsep}{1pt}
-\caption{Comparison of NLI clustering regimes on MedHallu ($N=250$, $M=5$). Standard strict and non-defeating baselines severely over-split multi-clause medical responses, whereas Two-Pass All-Pairs Veto restores paraphrase invariance.}
-\label{tab:clustering-ablation}
-\begin{tabular}{lccccc}
-\toprule
-\shortstack[l]{\textbf{Clustering}\\\textbf{Regime}} & \shortstack{\textbf{Paraphrase}\\\textbf{Rescue}} & \textbf{$K=1$} & \textbf{$K=2$} & \textbf{$K \ge 3$} & \shortstack{\textbf{Rejected}\\\textbf{($\text{SE}>0.50$)}} \\
-\midrule
-Strict Bidirectional NLI (Baseline) & 0.8\% & 1.6\% ($n=4$) & 6.8\% ($n=17$) & 91.6\% ($n=229$) & 95.6\% \\
-Non-Defeating NLI \citep{Farquhar2024} & 6.4\% & 16.4\% ($n=41$) & 30.0\% ($n=75$) & 53.6\% ($n=134$) & 72.0\% \\
-\textbf{\shortstack[l]{Two-Pass All-Pairs\\Veto ($T=0.9$)}} & \textbf{31.6\%} & \textbf{72.0\% ($n=180$)} & \textbf{25.6\% ($n=64$)} & \textbf{2.4\% ($n=6$)} & \textbf{18.4\%} \\
-\textbf{\shortstack[l]{Two-Pass All-Pairs\\Veto (Stage 4)}} & \textbf{37.6\%} & \textbf{79.6\% ($n=199$)} & \textbf{18.0\% ($n=45$)} & \textbf{2.4\% ($n=6$)} & \textbf{20.4\%} \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-\paragraph{Supervised hallucination detection (AUROC and AURAC).}
-On the Stage~4 supervised benchmark ($N = 250$), \texttt{Phi-3-mini-4k-instruct} achieves a base QA accuracy of $86.4\%$, corresponding to a $13.6\%$ hallucination rate. Table~\ref{tab:auroc-aurac} reports the head-to-head detection performance across all five uncertainty estimators. Both lexical baselines perform nearly at random chance: length-normalised token entropy achieves an AUROC of $0.515$ (AURAC $0.866$) and unnormalised sequence entropy achieves $0.516$ (AURAC $0.868$), compared to a $0.500$ random classifier. This confirms that raw token probabilities are heavily confounded by surface-level phrasing variation in medical prose.
-
-Our Two-Pass Semantic Entropy performs best, with AUROC $\mathbf{0.606}$ and AURAC $\mathbf{0.891}$, gains of $0.091$ and $0.025$ over normalised token entropy, respectively. It also outperforms the paper's Anchor-Only SE baseline ($0.586$ AUROC, $0.884$ AURAC) and avoids the degradation of Complete-Linkage All-Pairs SE ($0.466$ AUROC, $0.854$ AURAC), whose overly strict clique requirement fragments correct answers and drops performance below chance. On the Rejection Accuracy Curve, selectively abstaining on the top $20\%$ highest-entropy queries lifts effective QA accuracy on answered questions from $86.4\%$ to $89.4\%$, maintaining a consistent margin above all baselines across the full retention spectrum.
-
-\begin{table*}[t]
+\begin{table}[t]
 \centering
 \small
 \setlength{\tabcolsep}{3pt}
-\caption{Supervised hallucination detection and selective abstention performance on MedHallu ($N=250$, base QA accuracy $= 86.4\%$, hallucination rate $= 13.6\%$).}
-\label{tab:auroc-aurac}
-\begin{tabular}{lccc}
+\begin{tabular}{p{0.44\columnwidth}cc}
 \toprule
-\shortstack[l]{\textbf{Uncertainty /}\\\textbf{Clustering Method}} & \textbf{AUROC ($\uparrow$)} & \textbf{AURAC ($\uparrow$)} & \shortstack[l]{\textbf{$\Delta$ vs.\ Normalised}\\\textbf{Token Entropy}} \\
+\textbf{Method} & \textbf{AUROC ($\uparrow$)} & \textbf{AURAC ($\uparrow$)} \\
 \midrule
-\textbf{Semantic Entropy (Two-Pass, Ours)} & \textbf{0.606} & \textbf{0.891} & \textbf{+0.091 AUROC / +0.025 AURAC} \\
-Anchor-Only SE (Paper Baseline) & 0.586 & 0.884 & +0.071 AUROC / +0.018 AURAC \\
-Entropy (Unnormalised) & 0.516 & 0.868 & +0.001 AUROC / +0.002 AURAC \\
-Normalised Token Entropy (Lexical) & 0.515 & 0.866 & Baseline \\
-Complete-Linkage All-Pairs SE & 0.466 & 0.854 & $-0.049$ AUROC / $-0.012$ AURAC \\
-Random Classifier & 0.500 & 0.864 & --- \\
+\textbf{Semantic Entropy (Two-Pass, Ours)} & \textbf{0.606} & \textbf{0.891} \\
+Anchor-Only SE (Paper Baseline) & 0.586 & 0.884 \\
+Entropy (Unnormalised) & 0.516 & 0.868 \\
+Normalised Token Entropy (Lexical) & 0.515 & 0.866 \\
+Complete-Linkage All-Pairs SE & 0.466 & 0.854 \\
+Random Classifier & 0.500 & 0.864 \\
 \bottomrule
 \end{tabular}
-\end{table*}
+\caption{\label{tab:auroc-aurac}
+  Supervised hallucination detection and selective abstention on MedHallu ($N = 250$, base QA accuracy $= 86.4\%$).}
+\end{table}
 
-\paragraph{Monotonic factuality by cluster count and difficulty tier.}
-Stratifying ground-truth QA accuracy by the number of distinct semantic clusters $K$ produced by our Two-Pass algorithm confirms a strict monotonic relationship between internal consistency and factual accuracy. Unanimous predictions ($K=1$, $n=199$, $79.6\%$ of the dataset) achieve $89.4\%$ factual accuracy ($+3.0\%$ above the $86.4\%$ overall baseline). When the model splits into two competing meanings ($K=2$, $n=45$, $18.0\%$), accuracy drops by $13.8$ percentage points to $75.6\%$. For active confabulations ($K=3$, $n=6$, $2.4\%$), accuracy falls further to $66.7\%$ ($-19.7\%$ below baseline). Notably, the remaining $10.6\%$ error rate within $K=1$ represents \emph{systematic parametric or reading errors} where the model consistently reproduces the exact same incorrect conclusion across all five samples—the fundamental upper bound of any consistency-based detector.
+Stratifying ground-truth QA accuracy by the number of semantic clusters $K$ confirms a monotonic link between internal consistency and factuality:
 
-Even without ground-truth labels, the unsupervised consistency profile at $T = 0.9$ tracks MedHallu's clinical difficulty tiers monotonically (Table~\ref{tab:difficulty-stratified}). Flagged confabulations ($\text{SE} > 0.50$) rise steadily from $14.7\%$ on Easy questions ($n=68$) to $18.8\%$ on Medium ($n=80$) and $20.6\%$ on Hard ($n=102$), while unanimous $K=1$ agreement drops from $77.9\%$ on Easy to $68.8\%$ on Medium and $70.6\%$ on Hard.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{auroc_aurac_ablation_2.png}
+  \caption{\label{fig:se-ablation}
+    Hallucination detection (a)~AUROC and selective abstention (b)~AURAC on MedHallu ($N = 250$, base QA accuracy $= 86.4\%$). Two-Pass Semantic Entropy (0.606 AUROC, 0.891 AURAC) outperforms Anchor-Only SE, lexical token entropies, and Complete-Linkage SE.}
+\end{figure}
 
-\begin{table*}[t]
-\centering
-\small
-\setlength{\tabcolsep}{4pt}
-\caption{Unsupervised semantic consistency stratified by MedHallu question difficulty tier ($T=0.9$, $N=250$, no ground-truth labels used).}
-\label{tab:difficulty-stratified}
-\begin{tabular}{lcccc}
-\toprule
-\textbf{Difficulty Tier} & \shortstack{\textbf{Count}\\\textbf{($n$)}} & \shortstack{\textbf{Unanimous}\\\textbf{($K=1$)}} & \shortstack{\textbf{Minor Split}\\\textbf{($K=2$)}} & \shortstack{\textbf{Flagged Confab.}\\\textbf{($\text{SE}>0.50$)}} \\
-\midrule
-Easy & 68 & 77.9\% & 17.6\% & 14.7\% \\
-Medium & 80 & 68.8\% & 30.0\% & 18.8\% \\
-Hard & 102 & 70.6\% & 27.5\% & 20.6\% \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-\paragraph{Qualitative audit of clustering behavior.}
-Inspecting the full 10-pair DeBERTa NLI probability matrices and decision traces across benchmark case studies illustrates four concrete operational mechanisms:
 \begin{itemize}
-    \item \textbf{Paraphrase rescue (Index 75, Easy --- \emph{Cardiac Arrest Pressor}):} All five generations agree that exogenous epinephrine improves return of spontaneous circulation, differing only in secondary details (canine model, ACLS guidelines, defibrillation). Pass~1 merges $\{s_1, s_2, s_5\}$ ($\text{MaxEntail} \ge 0.9963$) and Pass~2 consolidates $\{s_3, s_4\}$ ($\text{MaxContra} = 0.0001$), yielding $K=1$ and $\text{SE}_{\text{cont}} = 0.0000$ despite elevated naive token entropy ($0.3352$).
-    \item \textbf{Contradiction veto (Indices 243 and 184):} On hard Index~243 (CAD in MR mammography), Pass~1 forms $\{s_2, s_3, s_4, s_5\}$. Although $s_1$ and $s_5$ show moderate one-way entailment ($\text{MaxEntail} = 0.5644$), adding $s_1$ is vetoed because it directly contradicts $s_2$ ($\text{MaxContra} = 0.9858$). The result remains split into $K=2$ clusters ($\text{SE}_{\text{cont}} = 0.4498$). On medium Index~184 (Gastric Cancer T4 Staging), the same veto separates hedged from definitive claims: entailment between $s_3$ and $s_5$ ($0.9922$) is outweighed by their conflict with $s_1$ ($\text{MaxContra} = 0.6416$), yielding $\text{SE}_{\text{cont}} = 0.6718$.
-    \item \textbf{Clean outlier isolation (Index 5, Easy --- \emph{Pituitary Apoplexy}):} Four samples agree that histological features influence clinical presentation while $s_4$ claims they do not. Pass~1 merges $\{s_1, s_3\}$ ($\text{MaxEntail} = 0.9911$), Pass~2 consolidates compatible elaborations $s_2$ and $s_5$ ($\text{MeanContra} \le 0.0005$), and the veto isolates $s_4$ ($\text{MaxContra} \ge 0.9891$ against all four members), yielding $K=2$ ($\text{SE}_{\text{cont}} = 0.4738$).
-    \item \textbf{Detecting low-lexical-entropy confabulations (Indices 0 \& 211):} On Index~0 (Medium --- \emph{Inhaled Steroids vs.\ Cromones}) and Index~211 (Hard --- \emph{ACE Gene I/D Polymorphism}), \texttt{Phi-3-mini} generates fluent, high-probability sentences with low naive token entropy ($0.3336$ and $0.3319$), yet contradicts itself across samples on province admission rates and allele genotypes ($\text{MaxContra} \ge 0.9990$). Our Two-Pass clusterer fragments both into $K=4$ clusters ($\text{SE}_{\text{cont}} = 1.3229$ and $1.3174$), flagging active confabulations that lexical entropy misses entirely.
+    \item $K = 1$ (79.6\%, $n = 199$): 89.4\% factual accuracy (+3.0\% above baseline).
+    \item $K = 2$ (18.0\%, $n = 45$): 75.6\% factual accuracy ($-10.8\%$ below baseline).
+    \item $K = 3$ (2.4\%, $n = 6$): 66.7\% factual accuracy ($-19.7\%$ below baseline).
 \end{itemize}
+
+Two observations stand out. First, semantic entropy captures epistemic difficulty even without ground-truth labels: at $T = 0.9$, flagged confabulations ($\text{SE} > 0.50$) rise monotonically from 14.7\% on Easy ($n = 68$) to 18.8\% on Medium ($n = 80$) and 20.6\% on Hard ($n = 102$) questions. Case-level NLI audits confirm that this signal stems from pairing paraphrase rescue (e.g., Index~75, collapsing five varied elaborations to $K = 1$, $\text{SE} = 0.0000$) with the global contradiction veto, which blocks transitivity chaining on conflicting claims (e.g., Index~243, $\text{MaxContra} = 0.9858$) and flags fluent, low-lexical-entropy confabulations (e.g., Indices~0 and~211, fragmented into $K = 4$, $\text{SE} > 1.31$).
+
+Second, the remaining 10.6\% error rate within $K = 1$ explains why AUROC is at 0.606. These cases represent systematic reading or parametric errors where \texttt{Phi-3-mini} confidently repeats the exact same incorrect clinical conclusion across all five samples.
+
+Overall, Two-Pass Semantic Entropy resolves the multi-clause over-splitting of standard NLI clustering and provides a reliable, training-free selective abstention signal on \texttt{Phi-3-mini-4k-instruct}, though it remains bounded by systematic, self-consistent model errors.
 
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:results-saplma}
