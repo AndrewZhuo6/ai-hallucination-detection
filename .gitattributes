@@ -1,0 +1,12 @@
+# Keep line endings the same for Windows, Mac and Linux users
+* text=auto
+*.tex text eol=lf
+*.bib text eol=lf
+*.sty text eol=lf
+*.md  text eol=lf
+*.py  text eol=lf
+
+# Binary files: never touch
+*.png binary
+*.jpg binary
+*.pdf binary
