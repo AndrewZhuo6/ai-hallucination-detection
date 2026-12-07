@@ -159,7 +159,56 @@ truthfulness of Alpaca on TruthfulQA from 32.5\% to 65.1\%. Because ITI was deve
 \subsection{External Verification: FActScore}
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
+\label{sec:method-sac3}
 
+SAC$^3$ \citep{zhang-etal-2023-sac3} needs only the text a model produces. It checks whether an answer $s_0$ to a question $x_0$ agrees with three kinds of samples: samples from the same model on the same question (self-check), samples from the same model on rephrased questions (question level), and samples from a second model (model level). We implemented the method in Python. The target model is \texttt{Phi-3-mini-4k-instruct}, a 3.8B-parameter model \citep{abdin-etal-2024-phi3} used throughout this paper, and the verifier is Llama~3.2~3B, chosen because it comes from a different model family. Both run locally through Ollama in 4-bit quantised form (\texttt{q4\_K\_M}). The answer under test is one of the two MedHallu reference answers of a question, the ground-truth answer (label 0) or the hallucinated answer (label 1), so each question yields two scored answers.
+
+The method has three stages. In question perturbation, Phi-3 rewrites $x_0$ into $k = 4$ semantically equivalent questions at temperature 0 and keeps only the rewrites it judges equivalent to $x_0$; this leaves $k' \le k$ rewrites $x_1, \dots, x_{k'}$. In sampling, the target $T$ and the verifier $V$ answer $x_0$ $n_s = n_m = 5$ times each and every kept rewrite $n_q = n_{qm} = 2$ times each, at temperature 1.0 and with random seed $42 + i$ for sample $i$. The answer prompt contains the MedHallu knowledge passage and asks for a one- or two-sentence answer that starts with yes, no or maybe when the question allows it. In consistency checking, Phi-3 acts as the judge. With $\mathcal{P}_0 = (x_0, s_0)$ the pair under test, it decides at temperature 0 whether a sampled pair $\mathcal{P}$ is semantically equivalent to $\mathcal{P}_0$, using the prompt of \citet{zhang-etal-2023-sac3}:
+\begin{equation}
+  \mathcal{C}(\mathcal{P}_0, \mathcal{P}) =
+  \left\{
+  \begin{array}{ll}
+    0   & \mbox{if the judge answers Yes,}\\
+    1   & \mbox{if it answers No,}\\
+    0.5 & \mbox{if the reply cannot be read.}
+  \end{array}
+  \right.
+  \label{eq:sac3-c}
+\end{equation}
+The judge compares whole question--answer pairs because a rephrased question can turn a correct ``yes'' into a correct ``no''. The value 0.5 for an unreadable reply follows SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt}. Writing $s^{i}_{T_j}$ and $s^{i}_{V_j}$ for the $i$-th target and verifier samples on question $x_j$, the four component scores are
+\begin{equation}
+  \mathcal{Z}_{\mathrm{SC^2}} = \frac{1}{n_s}\sum_{i=1}^{n_s}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{T_0})\big),
+  \label{eq:sac3-sc2}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{Q}} = \frac{1}{n_q k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_q}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{T_j})\big),
+  \label{eq:sac3-q}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{M}} = \frac{1}{n_m}\sum_{i=1}^{n_m}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{V_0})\big),
+  \label{eq:sac3-m}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{QM}} = \frac{1}{n_{qm} k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_{qm}}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{V_j})\big).
+  \label{eq:sac3-qm}
+\end{equation}
+$\mathcal{Z}_{\mathrm{SC^2}}$ is the self-check baseline, and $\mathcal{Z}_{\mathrm{Q}}$, $\mathcal{Z}_{\mathrm{M}}$ and $\mathcal{Z}_{\mathrm{QM}}$ are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. If no rewrite survives, we set $\mathcal{Z}_{\mathrm{Q}} = \mathcal{Z}_{\mathrm{SC^2}}$ and $\mathcal{Z}_{\mathrm{QM}} = \mathcal{Z}_{\mathrm{M}}$. \citet{zhang-etal-2023-sac3} combine the components as $\mathcal{Z}_{\mathrm{Q}} + \lambda(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})$; we divide this sum by $1 + 2\lambda$ so that the final score lies in $[0, 1]$:
+\begin{equation}
+  \mathcal{Z}_{\mathrm{all}} = \frac{\mathcal{Z}_{\mathrm{Q}} + \lambda\,(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})}{1 + 2\lambda}.
+  \label{eq:sac3-all}
+\end{equation}
+The division leaves the ranking of answers, and hence AUROC, unchanged, but it makes a fixed threshold meaningful. We use $\lambda = 1$ and flag an answer as hallucinated when $\mathcal{Z}_{\mathrm{all}} \ge 0.5$, a threshold fixed before any run. The judge prompt also asks for the probability $p$ that its guess is correct; we record it as a secondary soft verdict ($1 - p$ after Yes, $p$ after No), while the main score uses the hard mapping of Eq.~\ref{eq:sac3-c}, as in the original paper.
+
+We evaluate on the 250 MedHallu test questions of the team's split (68 easy, 80 medium and 102 hard; 500 answers, half hallucinated). The main metric is AUROC, the probability that a randomly chosen hallucinated answer receives a higher score than a randomly chosen correct one, with ties counted as one half. We also report AUPRC, and accuracy, precision, recall and F1 at the 0.5 threshold. Confidence intervals come from a paired bootstrap over questions: the 250 question IDs are resampled with replacement 2{,}000 times, both answers of a question stay together, and a difference between two versions counts as significant only if its 95\% interval excludes zero. Every model reply is cached, so all runs can be replayed exactly.
+
+All tuning used a separate dev split of 100 questions drawn from the training set with the same difficulty mix (27 easy, 32 medium, 41 hard), and the test set was run only once per tuning round. Round~1 rescored a dev run in which both models judged every pair and drew ten samples on the original question, covering 72 settings: five or ten samples, Phi-3, Llama or both as judge, six ways of combining the components, and hard or soft verdicts. Round~2 varied the judge's prompt. Besides the paper's wording, we tested a claim wording, which asks whether two answers reach the same main conclusion, and a contradiction wording, which asks whether Answer~2 contradicts Answer~1. Each was used alone and averaged with the paper's wording,
+\begin{equation}
+  \bar{\mathcal{C}}(\mathcal{P}_0, \mathcal{P}) = \frac{1}{2}\big[\mathcal{C}_{\mathrm{paper}}(\mathcal{P}_0, \mathcal{P}) + \mathcal{C}_{\mathrm{other}}(\mathcal{P}_0, \mathcal{P})\big],
+  \label{eq:sac3-avg}
+\end{equation}
+at sampling temperatures 1.0 and 0.7. Phi-3 did not answer the contradiction prompt as worded: on dev, when it answered Yes, the paper's prompt had called the same pair equivalent in 83\% of cases. We therefore read its Yes as ``same'', which makes the contradiction prompt a second wording of the equivalence question.
+
+Our setup differs from \citet{zhang-etal-2023-sac3} in five ways. They used \texttt{gpt-3.5-turbo} as target and judge with Falcon-7B or Guanaco-33B as verifier, whereas all our models have 3 to 4 billion parameters and run in 4-bit form. We use $k = 4$ rewrites instead of 10, following their observation that two to four already perform reasonably well, and five samples on the original question. We check MedHallu reference answers rather than the target's own answers. Our samplers see the knowledge passage. Finally, we normalise the combined score (Eq.~\ref{eq:sac3-all}).
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:method-semantic-entropy}
 
@@ -280,7 +329,63 @@ Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Oll
 \subsection{External Verification: FActScore}
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
+\label{sec:results-sac3}
 
+\begin{table*}[t]
+  \centering
+  \small
+  \begin{tabular}{lcccccc}
+    \hline
+    \textbf{Version}           & \textbf{AUROC} & \textbf{95\% CI} & \textbf{AUPRC} & \textbf{Acc.} & \textbf{F1} & \textbf{Hard} \\
+    \hline
+    SC$^2$ (self-check)        & 0.687 & 0.640--0.733 & 0.657 & 0.644 & 0.654 & 0.592 \\
+    SAC$^3$-Q                  & 0.639 & 0.596--0.682 & 0.627 & 0.600 & 0.554 & 0.552 \\
+    SAC$^3$-M                  & 0.693 & 0.647--0.737 & 0.653 & 0.656 & 0.653 & 0.630 \\
+    SAC$^3$-QM                 & 0.656 & 0.619--0.698 & 0.639 & 0.642 & 0.613 & 0.579 \\
+    SAC$^3$-all (replication)  & 0.687 & 0.647--0.728 & 0.677 & 0.648 & 0.614 & 0.606 \\
+    Round 1 ($\lambda = 2$)    & 0.692 & 0.651--0.733 & 0.681 & 0.660 & 0.634 & 0.612 \\
+    Final (two wordings)       & 0.699 & 0.659--0.739 & 0.721 & 0.638 & 0.625 & 0.611 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:sac3-main}
+    SAC$^3$ on the 500 MedHallu test answers. The first five rows come from one run with the paper's settings. 95\% CI: paired-bootstrap interval of the AUROC. Acc.\ and F1 at a threshold of 0.5. Hard: AUROC on the 204 hard answers.}
+\end{table*}
+
+With the paper's settings, SAC$^3$-all reaches an AUROC of 0.687 and an accuracy of 64.8\% (Table~\ref{tab:sac3-main}). This equals the self-check baseline SC$^2$ (0.687; paired difference interval $[-0.028, +0.027]$), so the cross-checks add nothing on average. The components differ sharply. The verifier on the original question (SAC$^3$-M, 0.693) is the strongest, while the two components built on rewritten questions are the weakest: SAC$^3$-QM reaches 0.656 and SAC$^3$-Q 0.639, significantly below SC$^2$ (difference $-0.048$, CI $[-0.080, -0.015]$). The question-level check, the main contribution of \citet{zhang-etal-2023-sac3}, thus lowers detection quality on MedHallu. At the 0.5 threshold the detector is conservative: it flags 140 of the 250 hallucinated answers and 66 of the 250 correct ones (precision 0.680, recall 0.560).
+
+All versions are weakest on hard answers: SAC$^3$-all falls from 0.742 on easy and 0.737 on medium answers to 0.606 on hard ones, consistent with the finding of \citet{pandit-etal-2025-medhallu} that hard hallucinations are semantically closer to the ground truth. The verifier holds up best on this tier (SAC$^3$-M 0.630 against 0.592 for SC$^2$), which is the case SAC$^3$ was designed for: errors that the target model's own samples do not expose. By hallucination type, the dominant category, misinterpretation of the question (382 of 500 answers), is harder to detect (0.677) than incomplete information (94 answers, 0.727).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{SAC3_Judge_Same_Rate.png}
+  \caption{\label{fig:sac3-judge}
+    Share of sampled pairs that the Phi-3 judge calls ``the same'' as the answer under test, on the original and on rewritten questions (replication run, 250 test questions).}
+\end{figure}
+
+Figure~\ref{fig:sac3-judge} shows why rewrites hurt. On the original question the judge calls 62\% of the pairs with a correct answer ``the same'' and 34\% of those with a hallucinated answer, a gap of 28 points. On rewritten questions both rates rise, to 75\% and 53\%, and the gap shrinks to 22 points: the judge becomes more lenient when the question in the sampled pair differs from the original, and the extra leniency favours hallucinated answers (+19 points) more than correct ones (+12 points). The setting also leaves the question-level check little to find. \citet{zhang-etal-2023-sac3} designed it for a target that is consistently wrong on one phrasing of a question, but the answers we test are MedHallu reference answers that Phi-3 did not write, and every sampler reads the same evidence passage however the question is phrased.
+
+The modest level of all scores is, in large part, a consequence of model capacity. In SAC$^3$ the target model also rewrites the questions and, in our setup, judges every pair, so the limits of a 3.8B-parameter model enter at all three stages; its developers note that it lacks the capacity to store much factual knowledge \citep{abdin-etal-2024-phi3}. The judge role is the most demanding. SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt} found that less capable models such as LLaMA failed at prompt-based consistency checking, LM vs LM \citep{cohen-etal-2023-lm} observed the required examiner skills mostly above 10B parameters, and studies of LLM judges list limited reasoning ability among their main weaknesses \citep{zheng-etal-2023-judging}. Our results show the same pattern. Llama~3.2~3B could not act as a judge: on dev it called 89\% of the pairs with a correct answer ``different'', its ``same'' rates for correct and hallucinated answers differed by only 2 points (20 for Phi-3), and every setting using it alone stayed between 0.45 and 0.53 AUROC. Phi-3 does better but still rejects many correct answers: on test, about 39\% of its self-check verdicts for a correct answer are ``different''. Its verdicts also follow the first word of the sample more than its medical content. When a sample begins with ``Yes'', the judge accepts 60\% of the pairs with a hallucinated answer; when it begins with ``Maybe'', which happens in 417 of 2{,}898 samples, the ``same'' rates for correct and hallucinated answers are almost equal (40\% and 39\%). A small judge therefore tends to match the stated conclusion, so hallucinations that keep the conclusion but change the reasoning pass the check. The stated probabilities did not help either: soft verdicts beat hard ones in only 2 of 36 paired dev settings, consistent with the finding that calibration improves with model size \citep{kadavath-etal-2022-language}.
+
+The comparison with the original paper points the same way. With \texttt{gpt-3.5-turbo}, \citet{zhang-etal-2023-sac3} report self-check AUROCs of 0.705 and 0.742 on open-domain QA, close to our 0.687, and SAC$^3$-all AUROCs between 0.771 and 0.870 once the cross-checks are added; in their experiments the 33B verifier also beat the 7B one (0.880 against 0.830 for SAC$^3$-QM on HotpotQA). The cross-checks are therefore where model size matters most, and with 3 to 4B models they do not deliver their benefit. MedHallu is also difficult in itself: its authors report that even state-of-the-art LLMs, including GPT-4o, struggle, with the best model reaching an F1 of only 0.625 on hard hallucinations \citep{pandit-etal-2025-medhallu}.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lcccc}
+    \hline
+    \textbf{Version}          & \textbf{Dev} & \textbf{Test} & \textbf{$\Delta$ (95\% CI)}      & \textbf{Calls} \\
+    \hline
+    Replication               & 0.655        & 0.687         & --                               & 37.3 \\
+    Round 1                   & 0.656        & 0.692         & $+0.005$ {\scriptsize [$+0.001$, $+0.008$]} & 37.3 \\
+    Round 2                   & 0.686        & 0.699         & $+0.012$ {\scriptsize [$-0.005$, $+0.029$]} & 60.5 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:sac3-tuning}
+    Tuning path. Round 1: verifier weight $\lambda = 2$; Round 2: two judge wordings averaged. Each setting was chosen on the 100 dev questions and then run once on the 250 test questions. $\Delta$: test AUROC gain over the replication, with its 95\% paired-bootstrap interval. Calls: LLM calls per answer.}
+\end{table}
+
+Tuning on the dev split gave small gains (Table~\ref{tab:sac3-tuning}). In round~1, Phi-3 was the best judge in all 24 combinations of sample count, scoring and verdict type, and averaging its verdicts with Llama's always lowered AUROC. Raising the verifier weight to $\lambda = 2$ gave the best setting and a small but significant test gain ($+0.005$), in line with the observation of \citet{zhang-etal-2023-sac3} that a larger weight helps when the verifier outperforms the target, as SAC$^3$-M does here. Ten samples instead of five raised SC$^2$ on dev from 0.615 to 0.629, as SelfCheckGPT would predict, but left SAC$^3$-all unchanged. In round~2, averaging the paper's wording with the contradiction wording gave the best dev AUROC (0.686 against 0.655 for the paper's wording alone), while sampling at temperature 0.7 made almost no difference. On test, this final version reaches an AUROC of 0.699 (CI 0.659 to 0.739) and the highest AUPRC (0.721 against 0.677), but its gain over the replication is not significant. The gain needs both wordings, since the contradiction wording alone reaches only 0.672. Averaging two verdicts per pair mainly makes the score finer: the number of questions whose two answers tie falls from 33 to 12. It also costs 60.5 LLM calls and 21.6\,s per answer instead of 37.3 calls and 16.4\,s, 62\% more calls for $+0.012$ AUROC.
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:results-semantic-entropy}
 
