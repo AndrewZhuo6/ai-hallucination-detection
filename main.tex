@@ -611,4 +611,118 @@ Answer 2: \{a2\}
 \section{Example Appendix}
 \label{sec:appendix}
 
+\section{Implementation Details and Extended Results}
+\label{app:details}
+
+\subsection{Generator Configuration and Prompt Template}
+\label{app:config}
+
+All candidate responses are generated off-the-shelf using \texttt{microsoft/Phi-3-mini-4k-instruct} (3.8B parameters) without fine-tuning on the MedHallu test subset (\texttt{medhallu\_test\_250.jsonl}, $N = 250$). Table~\ref{tab:app_specs} summarizes the decoding, quantization, and NLI clustering parameters.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Generator model & \texttt{Phi-3-mini-4k-instruct} (3.8B) \\
+Quantization (OpenVINO) & INT4 sym., group size 128 \\
+Precision (PyTorch) & \texttt{float16} (eager attention) \\
+Samples per query ($M$) & 5 \\
+Temperature ($T$) & 0.9 (0.5 for hybrid answer) \\
+Nucleus sampling (top-$p$) & 0.9 \\
+Max new tokens & 128 \\
+NLI verifier & \texttt{cross-encoder/nli-deberta-v3-large} \\
+NLI max sequence length & 512 tokens \\
+Pass 1 entailment threshold & $\text{MaxEntail} > 0.35$ ($\text{Mean} \ge 0.25$) \\
+Global contradiction veto & $\text{MaxContra} < 0.25$ \\
+Pass 2 non-conflicting merge & $\text{MeanContra} < 0.08$, $\text{Max} < 0.05$ \\
+Confabulation cutoff & $\text{SE} > 0.50$ nats \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Generation and Two-Pass All-Pairs NLI clustering specifications.}
+\label{tab:app_specs}
+\end{table}
+
+Each query is formatted using the model's native chat template. Both messages are kept together below:
+
+\vspace{4pt}
+\noindent\fbox{%
+\begin{minipage}{\dimexpr\columnwidth-2\fboxsep-2\fboxrule\relax}
+\raggedright\footnotesize\ttfamily
+\textbf{System:} You are a helpful medical assistant. Answer the question concisely based on the provided background knowledge in 1 to 2 sentences.
+
+\vspace{4pt}
+\textbf{User:}\\
+Context Knowledge:\\
+\{knowledge\_block\}
+
+\vspace{2pt}
+Question:\\
+\{question\}
+\end{minipage}%
+}
+\vspace{4pt}
+
+For NLI equivalence scoring, each sampled sequence $s_i$ is formatted as \texttt{Question: \{question\} Answer: \{s\_i\}} and evaluated pairwise using \texttt{nli-deberta-v3-large}.
+
+\subsection{Extended Statistical Breakdown}
+\label{app:stats}
+
+Table~\ref{tab:app_difficulty} stratifies the unsupervised $T=0.9$ semantic consistency profile by MedHallu's difficulty tiers. Without accessing ground-truth labels, the flagged confabulation rate ($\text{SE} > 0.50$) increases monotonically from Easy (14.7\%) to Medium (18.8\%) and Hard (20.6\%).
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Difficulty} & $n$ & \textbf{Mean SE} & $K=1$ & $K=2$ & $\text{SE}>0.50$ \\
+\midrule
+Easy & 68 & 0.1412 & 77.9\% & 17.6\% & 14.7\% \\
+Medium & 80 & 0.1909 & 68.8\% & 30.0\% & 18.8\% \\
+Hard & 102 & 0.1803 & 70.6\% & 27.5\% & 20.6\% \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Unsupervised semantic consistency by MedHallu difficulty tier ($T=0.9$, $N=250$).}
+\label{tab:app_difficulty}
+\end{table}
+
+Table~\ref{tab:app_hybrid} reports the full hallucination detection and selective abstention metrics under the hybrid evaluation protocol ($T=0.5$ answer correctness paired with $T=0.9$ sampling entropy). Two-Pass Discrete Semantic Entropy achieves the highest AUROC (0.7569), AUPRC (0.6986), and AURAC (82.07\%), outperforming both anchor-only clustering and token-level entropy baselines. Figure~\ref{fig:app_dashboard} visualizes the corresponding paraphrase rescue zone (31.6\%), cluster distribution ($K \in \{1,\dots,5\}$), and abstention profile across all 250 queries.
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Method} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{AURAC (\%)} & \textbf{Acc@15\% Rej.} & \textbf{Acc@25\% Rej.} & \textbf{Mean Unc. (Corr.)} & \textbf{Mean Unc. (Halluc.)} \\
+\midrule
+Semantic Entropy (Two-Pass Discrete, Ours) & \textbf{0.7569} & \textbf{0.6986} & \textbf{82.07} & \textbf{81.55} & 83.83 & 0.1069 & 0.4551 \\
+Semantic Entropy (Two-Pass Continuous, Ours) & 0.7550 & 0.6746 & 81.92 & 80.95 & \textbf{84.21} & 0.1084 & 0.4548 \\
+Non-Defeating Anchor-Only SE ($c_0$ Only) & 0.6607 & 0.3885 & 77.81 & 76.19 & 78.42 & 0.0790 & 0.1857 \\
+Strict Complete-Linkage All-Pairs SE & 0.5933 & 0.4078 & 75.94 & 78.57 & 76.32 & 0.7971 & 0.8641 \\
+Unnormalised Sequence Entropy & 0.4405 & 0.2989 & 70.50 & 69.05 & 68.42 & 24.3990 & 23.9425 \\
+Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.3525 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Hallucination detection and selective abstention performance on MedHallu ($N=250$, $M=5$, hybrid $T=0.9$/$T=0.5$ evaluation).}
+\label{tab:app_hybrid}
+\end{table*}
+
+\begin{figure*}[b]
+\centering
+\includegraphics[width=\textwidth]{balanced_all_pairs_dashboard_2.png}
+\caption{Unsupervised semantic consistency diagnostics on MedHallu ($N=250$, $M=5$, $T=0.9$): (1) paraphrase invariance vs.\ naive token entropy, (2) cluster count distribution, (3) sorted semantic entropy abstention profile, and (4) consistency by question difficulty.}
+\label{fig:app_dashboard}
+\end{figure*}
+
 \end{document}
