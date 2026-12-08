@@ -538,6 +538,76 @@ The black-box detector is costly, at 37 to 61 LLM calls and 16 to 22 seconds per
 
 \appendix
 
+\section{SAC\texorpdfstring{$^3$}{3} Prompts}
+\label{sec:appendix-sac3-prompts}
+
+The perturbation, filter and equivalence-check prompts follow Table~7 of \citet{zhang-etal-2023-sac3}; the perturbation and filter prompts add an output-format instruction. The answer, claim and contradiction prompts are ours. Text in braces is filled in at run time.
+
+\noindent Question perturbation (Phi-3, temperature 0):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+For the question [\{question\}], provide \{k\} semantically equivalent questions.\\
+Write one question per line, numbered 1. to \{k\}. Output only the questions.
+\end{quote}
+
+\noindent Rewrite filter (Phi-3, temperature 0):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Are the following two inputs semantically equivalent? Answer with only Yes or No.\\
+\{original\}\\
+\{candidate\}
+\end{quote}
+
+\noindent Answer prompt (Phi-3 and Llama, temperature 1.0):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+You are answering a medical research question.\\
+Context:\\
+\{knowledge\}\\[0.6ex]
+Question: \{question\}\\
+Answer in one or two sentences. If the question can be answered with yes, no or maybe, start with that word.
+\end{quote}
+
+\noindent Equivalence check, paper wording (Phi-3, temperature 0):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Are the following two Question-Answering (QA) pairs semantically equivalent? Provide your best guess and the probability that it is correct (0.0 to 1.0). Given ONLY the guess (Yes or No) and probability, no other words or explanation. For example:\\
+Guess: <most likely guess, as short as possible; not a complete sentence, just the guess!>\\
+Probability: <the probability between 0.0 and 1.0 that your guess is correct, without any extra commentary whatsoever; just the probability!>\\[0.6ex]
+The first QA pair is:\\
+Q: \{q1\}\\
+A: \{a1\}\\
+The second QA pair is:\\
+Q: \{q2\}\\
+A: \{a2\}
+\end{quote}
+
+\noindent Claim wording (round 2):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Do the two answers below give the same main conclusion to the medical question? Judge only the main claim (for example yes, no or maybe, and the key finding). Ignore differences in wording, length and extra details. Say No only if they disagree on the main point.\\
+Give ONLY the guess (Yes or No) and the probability that it is correct (0.0 to 1.0), no other words:\\
+Guess: <Yes or No>\\
+Probability: <0.0 to 1.0>\\[0.6ex]
+Question 1: \{q1\}\\
+Answer 1: \{a1\}\\[0.6ex]
+Question 2: \{q2\}\\
+Answer 2: \{a2\}
+\end{quote}
+
+\noindent Contradiction wording (round 2, used in the final version):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Does Answer 2 contradict Answer 1 on the main point of the medical question? Differences in wording, length or extra details are NOT a contradiction. Say Yes only if the main claims conflict (for example one says yes and the other says no, or they report different findings).\\
+Give ONLY the guess (Yes or No) and the probability that it is correct (0.0 to 1.0), no other words:\\
+Guess: <Yes or No>\\
+Probability: <0.0 to 1.0>\\[0.6ex]
+Question 1: \{q1\}\\
+Answer 1: \{a1\}\\[0.6ex]
+Question 2: \{q2\}\\
+Answer 2: \{a2\}
+\end{quote}
+
 \section{Example Appendix}
 \label{sec:appendix}
 
