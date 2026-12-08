@@ -694,7 +694,7 @@ Hard & 102 & 0.1803 & 70.6\% & 27.5\% & 20.6\% \\
 \label{tab:app_difficulty}
 \end{table}
 
-Table~\ref{tab:app_hybrid} reports the full hallucination detection and selective abstention metrics under the hybrid evaluation protocol ($T=0.5$ answer correctness paired with $T=0.9$ sampling entropy). Two-Pass Discrete Semantic Entropy achieves the highest AUROC (0.7569), AUPRC (0.6986), and AURAC (82.07\%), outperforming both anchor-only clustering and token-level entropy baselines. Figure~\ref{fig:app_dashboard} visualizes the corresponding paraphrase rescue zone (31.6\%), cluster distribution ($K \in \{1,\dots,5\}$), and abstention profile across all 250 queries.
+Table~\ref{tab:app_hybrid} reports the full hallucination detection and selective abstention metrics under the hybrid evaluation protocol ($T=0.5$ answer correctness paired with $T=0.9$ sampling entropy). Two-Pass Discrete Semantic Entropy achieves the highest AUROC (0.7569), AUPRC (0.6986), and AURAC (82.07\%), outperforming both anchor-only clustering and token-level entropy baselines. Figure~\ref{fig:app_roc} compares the corresponding ROC curves and operating point ($\text{SE} > 0.50$) alongside the AUROC and AURAC ablation bars, while Figure~\ref{fig:app_dashboard} visualizes the paraphrase rescue zone (31.6\%), cluster count distribution ($K \in \{1,\dots,5\}$), and abstention profile across all 250 queries.
 
 \begin{table*}[t]
 \centering
@@ -718,9 +718,16 @@ Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.
 \label{tab:app_hybrid}
 \end{table*}
 
-\begin{figure*}[b]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth]{balanced_all_pairs_dashboard_2.png}
+\includegraphics[width=\textwidth]{roc_tpr_fpr_and_bars.png}
+\caption{Hallucination detection ablation on MedHallu ($N=250$, $M=5$): (a) ROC curve (TPR vs.\ FPR) with the Two-Pass Discrete SE operating point ($\text{SE} > 0.50$), (b) AUROC comparison, and (c) AURAC comparison across clustering and entropy baselines.}
+\label{fig:app_roc}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{balanced_all_pairs_dashboard_2.png}
 \caption{Unsupervised semantic consistency diagnostics on MedHallu ($N=250$, $M=5$, $T=0.9$): (1) paraphrase invariance vs.\ naive token entropy, (2) cluster count distribution, (3) sorted semantic entropy abstention profile, and (4) consistency by question difficulty.}
 \label{fig:app_dashboard}
 \end{figure*}
