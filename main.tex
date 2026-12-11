@@ -660,6 +660,10 @@ The external verifier checks answers only against the MedHallu knowledge passage
 
 The black-box detector is costly, at 37 to 61 LLM calls and 16 to 22 seconds per answer on a single laptop. All of its roles are played by models of 3 to 4 billion parameters in 4-bit form; we did not test larger judges or full-precision weights, so we cannot separate the effect of model size from that of quantisation. Because the answers we check come from MedHallu and not from Phi-3, we do not test the question-level hallucinations that SAC$^3$-Q was designed to catch. The dev split has only 100 questions, and it did not always predict the test results: SAC$^3$-all beat SC$^2$ on dev (0.656 against 0.615) but tied with it on test. Only the round-1 gain is significant. Finally, the contradiction wording works because of how Phi-3 happens to read it and may behave differently with another judge.
 
+The semantic entropy detector runs only on the 250 test questions from Medhallu’s dataset with five samples taken for each question. For discrete semantic entropy, the small sample size forces the entropy to only have seven possible fixed outcomes. This limits how detail we can tune the thresholds. The thresholds may also vary across different models or non-medical domain. In addition, running all-pairs NLI verification requires $O(M^2)$ forward passes, which introduces more latency compared to single-pass decoding.
+
+Semantic entropy itself only detects inconsistent confabulations rather than factual errors. When the generator confidently reproduces the same incorrect claim across all sampled responses ($K = 1$), semantic entropy becomes zero and the hallucination remains undetected. Finally, our Two-Pass All-Pairs Contradiction Veto relies on fixed clustering thresholds and sequence-level equivalence scoring via the DeBERTa NLI. It lacks of atomic claim decomposition, which causes multi-clause answers with the same core conclusion to merge even if when they have different and unverified details. It solves general-specific claim but allows non-conflicting extra details to merge.
+
 \bibliography{custom}
 
 \appendix
