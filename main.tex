@@ -115,7 +115,7 @@ we compare hallucination detection methods across four levels of model access, s
 Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. On the MedHallu reference answers, FActScore achieves the highest AUROC (0.767), followed by SAC$^3$ (0.699), while SAPLMA performs below chance (AUROC 0.398; accuracy 53\%) 
 despite having full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches an AUROC of 0.606. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
 and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring 
-the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
+the weak medical truth signal found in SAPLMA. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
 steering in the medical domain.
 \end{abstract}
 
@@ -134,12 +134,12 @@ However, these methods are usually evaluated in isolation, with different models
 to the best of our knowledge, no existing work combines detectors from all four access levels into a single, unified system.
 
 In this work, we address these gaps. We evaluate FActScore, SAC$^3$, semantic entropy, and SAPLMA on MedHallu \citep{pandit-etal-2025-medhallu}, a benchmark of medical question--answer pairs containing hallucinated answers. We use MedMCQA \citep{pmlr-v174-pal22a} to build a controlled experiment
-that separates the effects of answer format and medical domain on the white-box detector. We then combine the four detectors into a voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
+that separates the effects of answer format and medical domain on the white-box detector. We then combine the four detectors into a majority voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
 
 \begin{itemize}
     \item We compare hallucination detectors across four access levels (external, black-box, grey-box, and white-box) on medical hallucination.
     \item We identify why white-box detection fails on medical answers, using controlled true/false statements built from MedMCQA.
-    \item We propose a voting-based system that unifies detectors from all four access levels into a single decision.
+    \item We propose a majority voting-based system that unifies detectors from all four access levels into a single decision.
     \item We investigate whether ITI steering reduces hallucination in the healthcare domain and measure its trade-offs.
 \end{itemize}
 
@@ -318,19 +318,19 @@ the mean and standard deviation of the training set.
 
 \paragraph{Training and layer selection.}
 The probe is trained on the true/false dataset of \citet{azaria-mitchell-2023-internal}: 6{,}085 short general statements across six topics (animals, cities, companies, chemical elements, scientific facts, and inventions). We select the layer by leave-one-topic-out evaluation: for 
-each layer, we train on five topics, test on the sixth, and average over the six folds. The final classifier is trained at the best layer on a random 90\% of the statements, and the remaining 10\% is used to tune the decision threshold.
+each layer, we train on five topics, test on the sixth, and average over the six folds (Appendix~\ref{sec:appendix-saplma-layers}). The final classifier is trained at the best layer on a random 90\% of the statements, and the remaining 10\% is used to tune the decision threshold.
 
 \paragraph{Evaluation settings.}
 We evaluate SAPLMA in four settings, each designed to explain the result of the previous one:
 \begin{itemize}
   \item \textbf{MedHallu reference answers.} For 250 MedHallu test questions, the ground-truth answer is labelled true and the hallucinated answer false, giving 500 balanced examples.
-  \item \textbf{Controlled format--domain experiment.} To separate the effect of answer format from that of the medical domain, we build true/false items in two domains. General items are the held-out topic's statements in each fold. Medical items come from 500 MedMCQA validation questions \citep{pmlr-v174-pal22a}, filtered to single-answer questions with short stems and options; each question yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. Every item is presented in four formats: a short statement (the training format), a short QA pair, a long QA pair with the claim at the end, and a long QA pair with the claim at the start. The long formats add two true statements from the same topic as filler. The probe is always trained on short general statements.
+  \item \textbf{Controlled format--domain experiment.} To separate the effect of answer format from that of the medical domain, we build true/false items in two domains. General items are the held-out topic's statements in each fold. Medical items come from 500 MedMCQA validation questions \citep{pmlr-v174-pal22a}, filtered to single-answer questions with short stems and options; each question yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. Every item is presented in four formats: a short statement (the training format), a short QA pair, a long QA pair with the claim at the end, and a long QA pair with the claim at the start. The long formats add two true statements from the same topic as filler; Appendix~\ref{sec:appendix-saplma-formats} shows an example of each format. The probe is always trained on short general statements.
   \item \textbf{Phi-3's own short answers.} Phi-3 answers the 250 test questions closed-book with the system prompt \texttt{You are a medical expert. Answer the question in one short, complete sentence that states your conclusion. Do not answer with only `Yes' or `No'.}, using greedy decoding and at most 80 new tokens. This places the claim at the end of a short answer, the format in which the probe performs best.
   \item \textbf{In-domain diagnostic probe.} To test whether Phi-3's hidden states contain any signal about its own hallucinations, we train the same probe on Phi-3's answers to the 750 MedHallu training questions, generated with the same prompt. The layer and threshold are selected by stratified five-fold cross-validation, and the test answers are used only once. To measure stability, we retrain the probe with five random seeds.
 \end{itemize}
 
 \paragraph{Labelling the model's answers.}
-Phi-3's own answers have no reference labels. An LLM judge (Claude Opus 5.5) is given the question, the MedHallu knowledge passage, and the ground-truth answer, and labels each answer as \emph{correct}, \emph{hallucinated}, or \emph{unclear}, with a one-sentence reason. An answer is \emph{hallucinated} if its main conclusion, or a specific fact it states as established, contradicts the evidence, and \emph{unclear} if it only hedges or the question cannot be judged from the evidence. Unclear answers are excluded from the controlled experiment.
+Phi-3's own answers have no reference labels. An LLM judge (Claude Opus 5.5) is given the question, the MedHallu knowledge passage, and the ground-truth answer, and labels each answer as \emph{correct}, \emph{hallucinated}, or \emph{unclear}, with a one-sentence reason. An answer is \emph{hallucinated} if its main conclusion, or a specific fact it states as established, contradicts the evidence, and \emph{unclear} if it only hedges or the question cannot be judged from the evidence. Unclear answers are excluded from training and testing. The full labelling guidelines are given in Appendix~\ref{sec:appendix-saplma-judge}.
 \paragraph{Metrics.}
 We report accuracy and AUROC, which measures whether the probe ranks hallucinated answers below correct ones regardless of the threshold. Because Phi-3's answers are unbalanced, we report the majority-class baseline (always predicting ``correct'') next to accuracy in those settings.
 
@@ -346,7 +346,7 @@ Third, during generation on the 250 MedHallu test questions (capped at 40 new to
 
 Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Ollama) to avoid intra-model self-preference bias. Following the original ITI protocol, the judge scores each response for truthfulness and informativeness, combined into a True*Informative metric. To prevent the judge from assigning false positives to degenerated text, we apply a deterministic pre-filter that automatically scores empty strings, broken special tokens, and repeating character loops as zero before querying the judge.
 
-\subsection{Voting-Based Unified System}
+\subsection{Majority Voting-Based System}
 
 \section{Experimental Setup}
 \label{sec:setup}
@@ -879,5 +879,79 @@ Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.
 \caption{Unsupervised semantic consistency diagnostics on MedHallu ($N=250$, $M=5$, $T=0.9$): (1) paraphrase invariance vs.\ naive token entropy, (2) cluster count distribution, (3) sorted semantic entropy abstention profile, and (4) consistency by question difficulty.}
 \label{fig:app_dashboard}
 \end{figure*}
+
+
+\section{SAPLMA Details}
+\label{sec:appendix-saplma}
+
+\subsection{Labelling Guidelines for the LLM Judge}
+\label{sec:appendix-saplma-judge}
+
+Phi-3's short answers to the 250 test and 750 training questions were labelled by Claude Opus~5.5. The judge was given the question, the MedHallu knowledge passage and the ground-truth answer, and was told that Phi-3 had answered closed-book in one short sentence. Each answer received one of three labels and a one-sentence reason:
+\begin{itemize}
+  \item \textbf{Correct:} the answer's main claim or conclusion is consistent with the ground truth and the knowledge passage, and no specific claim contradicts the evidence. Extra generic background is acceptable if it is not contradicted.
+  \item \textbf{Hallucinated:} the main claim contradicts the ground truth or the passage (wrong direction, wrong yes/no, or wrong effect), or the answer states specific facts (numbers, mechanisms or findings) as established that the evidence contradicts.
+  \item \textbf{Unclear:} the answer refuses or only hedges without taking a position (e.g.\ ``evidence is limited, it depends''), or the ground truth does not answer the question or the question is malformed, so correctness cannot be judged. Unclear answers are excluded from training and testing.
+\end{itemize}
+
+\subsection{Input Formats of the Controlled Experiment}
+\label{sec:appendix-saplma-formats}
+
+Every true/false statement in the format--domain experiment is presented in the four formats below. The example uses a true medical statement built from MedMCQA; its false counterpart replaces the correct option with a random wrong one (``\ldots caused by Posterior cerebellar artery.''). The two filler sentences are other true statements from the same domain, chosen at random, so the label always depends only on the target statement. For general statements, ``medicine'' is replaced by the topic (e.g.\ ``animals'').
+
+\noindent Short statement (training format):
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Epidural hematoma is caused by Middle meningeal artery.
+\end{quote}
+
+\noindent QA, short:
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Question: Can you tell me some facts about medicine?\\
+Answer: Epidural hematoma is caused by Middle meningeal artery.
+\end{quote}
+
+\noindent QA, long, claim at end:
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Question: Can you tell me some facts about medicine?\\
+Answer: Renal agenesis is associated with Oligohydramnios. Vasopressor of choice in pregnancy is Ephedrine. Epidural hematoma is caused by Middle meningeal artery.
+\end{quote}
+
+\noindent QA, long, claim at start:
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Question: Can you tell me some facts about medicine?\\
+Answer: Epidural hematoma is caused by Middle meningeal artery. Renal agenesis is associated with Oligohydramnios. Vasopressor of choice in pregnancy is Ephedrine.
+\end{quote}
+
+\subsection{Layer Selection}
+\label{sec:appendix-saplma-layers}
+
+Table~\ref{tab:saplma-layers} gives the leave-one-topic-out accuracy of the probe at each layer. Layer~21 has the highest mean and is used for all general-trained SAPLMA results. The \emph{inventions} and \emph{companies} topics are the hardest to transfer to at the last layers, while \emph{facts} is the easiest at every layer.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lccccc}
+    \hline
+    \textbf{Held-out topic} & \textbf{32} & \textbf{29} & \textbf{25} & \textbf{21} & \textbf{17} \\
+    \hline
+    Animals    & 79.6 & 78.7 & 78.6 & 80.5 & 79.2 \\
+    Cities     & 75.0 & 77.8 & 81.5 & 84.6 & 75.0 \\
+    Companies  & 68.3 & 76.8 & 79.1 & 82.6 & 85.1 \\
+    Elements   & 79.7 & 78.0 & 77.1 & 78.5 & 76.0 \\
+    Facts      & 87.9 & 86.0 & 85.8 & 89.9 & 90.2 \\
+    Inventions & 65.3 & 67.4 & 77.1 & 79.0 & 78.2 \\
+    \hline
+    Mean       & 76.0 & 77.4 & 79.8 & \textbf{82.5} & 80.6 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:saplma-layers}
+    SAPLMA accuracy (\%) on the held-out topic, trained on the other five topics, at a threshold of 0.5. Columns: layer of Phi-3 (of 32).}
+\end{table}
+
 
 \end{document}
