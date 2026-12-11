@@ -110,13 +110,11 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
-we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
-Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. On the MedHallu reference answers, FActScore achieves the highest AUROC (0.767), followed by SAC$^3$ (0.699), while SAPLMA performs below chance (AUROC 0.398; accuracy 53\%) 
-despite having full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches an AUROC of 0.606. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
-and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring 
-the weak medical truth signal found in SAPLMA. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
-steering in the medical domain.
+Hallucination, the generation of fluent but false content, makes large language models (LLMs) risky in healthcare, where errors can endanger patients. Using Phi-3-mini on the MedHallu benchmark, we compare four hallucination detectors that require increasing access to the model: FActScore 
+(external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also test whether Inference-Time Intervention (ITI) can steer the model towards truthful answers. On the same MedHallu reference answers, FActScore achieves the highest AUROC (0.767), 
+followed by SAC$^3$ (0.699), while SAPLMA falls below chance (0.398) despite full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches 0.606. A controlled experiment built from MedMCQA shows that SAPLMA fails both because medical facts 
+differ from its general training facts and because it misses claims made early in long answers. ITI never exceeds 18.0\% True*Informative and collapses into repetitive tokens when more layers or stronger shifts are used. These results suggest that greater access to model internals does not 
+by itself guarantee better hallucination detection or truthfulness steering in the medical domain.
 \end{abstract}
 
 \section{Introduction}
@@ -381,7 +379,6 @@ white-box methods use the original weights through Hugging Face Transformers so 
   \caption{\label{tab:setup}
     Evaluation setting of each method on the 250 MedHallu test questions. Passage: whether the model sees the MedHallu knowledge passage. Reference answers are labelled by the dataset; Phi-3's own answers are labelled by NLI (SE), an LLM judge (SAPLMA), or the Qwen~2.5 judge (ITI).}
 \end{table}
-% TODO: add a voting-system row once that section is written.
 
 \paragraph{Evaluation settings.}
 The methods do not all check the same answers (Table~\ref{tab:setup}). FActScore, SAC$^3$ and the first SAPLMA setting score the two MedHallu reference answers of each question, so their test sets are balanced. Semantic entropy and the later SAPLMA settings score answers that Phi-3 generates itself, which are mostly correct, so their test sets are unbalanced. The methods also differ in whether the model sees the knowledge passage: FActScore checks each answer against it, the SAC$^3$ and semantic entropy prompts include it, while the SAPLMA answers are generated closed-book. Each setting follows the design of the original method, but it means that scores are only directly comparable within a setting.
@@ -659,6 +656,8 @@ Overall, while ITI avoids immediate collapse within a narrow micro-intervention 
 The external verifier checks answers only against the MedHallu knowledge passage, so it cannot detect errors that the passage does not cover, and a single 4B-parameter model both splits the answers into facts and checks them. Hallucinated answers contain fewer atomic facts than correct ones, which may help the detector for reasons unrelated to factual content. The threshold of 0.5 was not tuned on a development split, and we ran the pipeline once at temperature 0, so we cannot report the variation between runs.
 
 The black-box detector is costly, at 37 to 61 LLM calls and 16 to 22 seconds per answer on a single laptop. All of its roles are played by models of 3 to 4 billion parameters in 4-bit form; we did not test larger judges or full-precision weights, so we cannot separate the effect of model size from that of quantisation. Because the answers we check come from MedHallu and not from Phi-3, we do not test the question-level hallucinations that SAC$^3$-Q was designed to catch. The dev split has only 100 questions, and it did not always predict the test results: SAC$^3$-all beat SC$^2$ on dev (0.656 against 0.615) but tied with it on test. Only the round-1 gain is significant. Finally, the contradiction wording works because of how Phi-3 happens to read it and may behave differently with another judge.
+
+The white-box detector was tested on one model, and the probe reads only the hidden state of the last token at five layers; other token positions, pooling over the whole answer and other models were not tried. The labels of Phi-3's own answers come from a single LLM judge and were not checked by human annotators, so labelling errors may affect these results. The test set of Phi-3's answers is small (235 answers, 82 of them hallucinated), and most settings use a single training run, so small differences between settings, such as the 1.7-point gain of the in-domain probe, are uncertain. The medical statements of the controlled experiment are built by joining a MedMCQA question stem and an option, which sometimes gives unnatural sentences that differ from the training statements in style as well as in domain. Finally, the layer was selected on the same leave-one-topic-out scores that we report, so the 82.5\% accuracy on general facts is slightly optimistic.
 
 \bibliography{custom}
 
