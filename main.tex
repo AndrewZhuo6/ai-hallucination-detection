@@ -112,7 +112,7 @@
 \begin{abstract}
 Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
 we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
-Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. On the MedHallu reference answers, FActScore achieves the highest AUROC (0.767), followed by SAC$^3$ (0.699), while SAPLMA performs at chance level, with an accuracy of only 53\%, 
+Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. On the MedHallu reference answers, FActScore achieves the highest AUROC (0.767), followed by SAC$^3$ (0.699), while SAPLMA performs below chance (AUROC 0.398; accuracy 53\%) 
 despite having full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches an AUROC of 0.606. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
 and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring 
 the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
@@ -332,10 +332,7 @@ We evaluate SAPLMA in four settings, each designed to explain the result of the 
 \paragraph{Labelling the model's answers.}
 Phi-3's own answers have no reference labels. An LLM judge (Claude Opus 5.5) is given the question, the MedHallu knowledge passage, and the ground-truth answer, and labels each answer as \emph{correct}, \emph{hallucinated}, or \emph{unclear}, with a one-sentence reason. An answer is \emph{hallucinated} if its main conclusion, or a specific fact it states as established, contradicts the evidence, and \emph{unclear} if it only hedges or the question cannot be judged from the evidence. Unclear answers are excluded from the controlled experiment.
 \paragraph{Metrics.}
-We report accuracy. Because Phi-3's answers are unbalanced, we report the majority-class baseline (always predicting ``correct'') next to accuracy in those settings, together with AUROC, which measures whether the probe ranks hallucinated answers below correct ones regardless of the threshold.
-
-\paragraph{Differences from the original paper.}
-Our setup departs from \citet{azaria-mitchell-2023-internal} in several ways: we use a different model; we standardise the features; we select a single layer and train one final classifier, rather than reporting every layer; we tune the decision threshold instead of using 0.5; we report a single training run (except where seeds are stated); and we chose the learning rate and batch size ourselves, as the original paper does not report them.
+We report accuracy and AUROC, which measures whether the probe ranks hallucinated answers below correct ones regardless of the threshold. Because Phi-3's answers are unbalanced, we report the majority-class baseline (always predicting ``correct'') next to accuracy in those settings.
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
 
@@ -376,7 +373,7 @@ white-box methods use the original weights through Hugging Face Transformers so 
     FActScore & MedHallu reference answers (500)             & Yes & AUROC \\
     SAC$^3$  & MedHallu reference answers (500)              & Yes & AUROC \\
     SE       & Phi-3's sampled answers (250 questions)       & Yes & AUROC, AURAC \\
-    SAPLMA   & MedHallu reference answers (500)              & No  & Accuracy \\
+    SAPLMA   & MedHallu reference answers (500)              & No  & Accuracy, AUROC \\
              & Phi-3's short answers (235)                   & No  & Accuracy, AUROC \\
     ITI      & Phi-3's steered answers (250 questions)       & --  & True*Info. \\
     \hline
@@ -572,7 +569,7 @@ Overall, Two-Pass Semantic Entropy resolves the multi-clause over-splitting of s
 The setup of each setting is described in Section~\ref{sec:method-saplma}. We first verify our implementation on the true/false dataset of \citet{azaria-mitchell-2023-internal}. In leave-one-topic-out evaluation, the probe performs 
 best at layer 21, with a mean held-out accuracy of 82.5\%, which is within the 71--83\% range reported in the original paper. This figure is slightly optimistic, as the layer was selected using the same scores.
 
-We then apply this classifier, without retraining, to the 500 balanced MedHallu reference answers. SAPLMA reaches an accuracy of only 53.0\% at a tuned threshold of 0.48, essentially chance level. The probe that separates true from false general facts cannot separate true from false medical 
+We then apply this classifier, without retraining, to the 500 balanced MedHallu reference answers. SAPLMA reaches an accuracy of only 53.0\% at a tuned threshold of 0.48, essentially chance level. Its AUROC for detecting hallucinated answers is 0.398, below chance: hallucinated answers receive a slightly higher mean probability of being true than ground-truth answers (0.687 vs.\ 0.641). The ranking worsens with difficulty, from an AUROC of 0.551 on easy questions to 0.439 on medium and 0.266 on hard ones. The probe that separates true from false general facts cannot separate true from false medical 
 answers.
 
 Two factors could explain this failure. First, MedHallu answers are long, while SAPLMA reads only the hidden state of the last token and is trained on short statements. Second, medical facts differ from the general facts in the training data. Because MedHallu contains only long-form answers, 
@@ -604,24 +601,25 @@ exactly the majority-class baseline of always predicting ``correct''. The probe 
 AUROC 0.44), so no threshold can do better.
 
 Finally, the in-domain diagnostic probe is trained on 706 labelled answers to the training questions (432 correct, 274 hallucinated; 44 unclear answers excluded). Cross-validation accuracy ranges from 61.6\% to 63.9\% across layers, barely above the 61.2\% majority baseline. On the 235 
-test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline. Over five training seeds, the mean is 65.6\%, and one seed falls below the baseline. Because this probe is trained on the model's own labelled answers rather than generic true/false 
+test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline, with an AUROC of 0.605. Over five training seeds, the mean is 65.6\%, and one seed falls below the baseline. Because this probe is trained on the model's own labelled answers rather than generic true/false 
 statements, it is a diagnostic, not the original SAPLMA method. Even with in-domain training on the model's own answers, the probe remains far below its 82.5\% accuracy on general facts.
 
 \begin{table}[t]
   \centering
   \small
-  \begin{tabular}{lcc}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lccc}
     \hline
-    \textbf{Setting}                     & \textbf{Acc.} & \textbf{Base.} \\
+    \textbf{Setting}                     & \textbf{Acc.} & \textbf{Base.} & \textbf{AUROC} \\
     \hline
-    General facts (held-out topics)      & 82.5          & 50.0 \\
-    MedHallu reference answers           & 53.0          & 50.0 \\
-    Phi-3 short answers                  & 65.1          & 65.1 \\
-    Phi-3 short answers, in-domain probe & 66.8          & 65.1 \\
+    General facts (held-out)             & 82.5          & 50.0           & -- \\
+    MedHallu reference answers           & 53.0          & 50.0           & 0.398 \\
+    Phi-3 short answers                  & 65.1          & 65.1           & 0.440 \\
+    Phi-3 short, in-domain probe         & 66.8          & 65.1           & 0.605 \\
     \hline
   \end{tabular}
   \caption{\label{tab:saplma-main}
-    SAPLMA accuracy (\%) at each step, with the baseline of chance (balanced sets) or always predicting the majority class (Phi-3's answers, 35\% hallucinated). The in-domain probe is a diagnostic trained on Phi-3's own
+    SAPLMA accuracy (\%) at each step, with the baseline of chance (balanced sets) or always predicting the majority class (Phi-3's answers, 35\% hallucinated). AUROC: detection of hallucinated answers (chance = 0.5); not computed for general facts. The in-domain probe is a diagnostic trained on Phi-3's own
 labelled answers.}
 \end{table}
 
