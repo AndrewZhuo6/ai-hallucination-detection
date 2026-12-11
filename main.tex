@@ -112,8 +112,8 @@
 \begin{abstract}
 Large language models (LLMs) are widely used and increasingly trusted with complex tasks, making hallucination, the generation of fluent but false content, a growing concern. The problem is especially serious in healthcare, where it can endanger patients' health and lives. In this paper, 
 we compare hallucination detection methods across four levels of model access, selecting one representative method for each: FActScore (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also implement a steering approach based on 
-Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. SAPLMA performs worst of the four detectors despite 
-having full access to the model's hidden states, with an accuracy of only 53\%, close to a coin flip. Semantic entropy performs best, with an accuracy of 86.4\%. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
+Inference-Time Intervention (ITI) to examine whether intervening on a model's internal activations affects hallucination. We use MedHallu as our primary dataset and MedMCQA as a secondary dataset for a controlled white-box experiment. On the MedHallu reference answers, FActScore achieves the highest AUROC (0.767), followed by SAC$^3$ (0.699), while SAPLMA performs at chance level, with an accuracy of only 53\%, 
+despite having full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches an AUROC of 0.606. In a controlled experiment built from MedMCQA, SAPLMA drops from 82\% accuracy on general facts to 60\% on medical facts,
 and to chance when the claim appears at the start of a long answer, which helps explain its failure on MedHallu. ITI-based steering on Phi-3 plateaus at 18.0\% True*Informative in its narrow coherent regime ($K=4$) before collapsing into repetitive tokens at higher strengths, mirroring 
 the weak medical truth signal found in SAPLMA; meanwhile, a voting-based system combining the four detectors achieves an accuracy of [XX]\%. These results suggest that greater access to model internals does not by itself guarantee better hallucination detection or reliable truthfulness 
 steering in the medical domain.
@@ -146,6 +146,8 @@ that separates the effects of answer format and medical domain on the white-box 
 \section{Related Work}
 \label{sec:related}
 
+External verification methods check a model's output against a knowledge source. QAGS \citep{wang-etal-2020-asking} asks questions about a summary and compares the answers from the summary and its source, while RARR \citep{gao-etal-2023-rarr} retrieves web evidence and edits unsupported claims. FActScore \citep{min-etal-2023-factscore} splits a generation into atomic facts and reports the share supported by Wikipedia, with an automated estimator whose error against human annotation is below 2\%. However, these methods target summaries, open-domain text and biographies, and none has been evaluated on medical answers.
+
 Black-box methods detect hallucination from a model's text alone, usually by testing whether its outputs are consistent. SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt} samples several responses to the same prompt and scores how well they support the response under test; its prompt-based variant asks an LLM whether each sample supports a sentence and maps Yes, No and unreadable replies to 0, 1 and 0.5. LM vs LM \citep{cohen-etal-2023-lm} lets an examiner LM question the model over several turns and flags a claim when the answers contradict each other. SAC$^3$ \citep{zhang-etal-2023-sac3} argues that self-consistency is not enough, because a model can be consistently wrong on one phrasing of a question, and it adds rephrased questions and a second verifier model to the self-check. All three works rely on a capable model to compare texts. SelfCheckGPT reports that less capable models such as LLaMA failed at prompt-based consistency checking, and LM vs LM observes the required examiner skills mostly in models above 10B parameters. None of the three was evaluated in the medical domain or with a judge as small as the 3.8B-parameter model we study.
 
 Semantic entropy or uncertainty was introduced by \citet{kuhn23}, who estimate uncertainty by grouping sampled answers according to their meaning and computing entropy over those semantic clusters, rather than treating every response as distinct. While this method still preserves the previous naïve entropy approach of using token probability, it significantly outperforms naïve entropy, achieving above 0.80 AUROC in \citet{kuhn23}. \citet{Farquhar2024} extend this approach to long-form generation by decomposing responses into atomic claims. These claims are turned into questions to test the model’s consistency in small facts. Additionally, \citet{Farquhar2024} also introduce discrete semantic entropy, which estimates cluster probabilities from sample counts rather than token probabilities. Discrete semantic entropy is found to have identical AUROC results with the original semantic entropy across multiple models.
@@ -159,6 +161,32 @@ truthfulness of Alpaca on TruthfulQA from 32.5\% to 65.1\%. Because ITI was deve
 \section{Methodology}
 
 \subsection{External Verification: FActScore}
+\label{sec:method-factscore}
+
+FActScore \citep{min-etal-2023-factscore} scores a text by the share of its atomic facts that a knowledge source supports. We apply it to the MedHallu reference answers of the 250 test questions: the ground-truth answer (label 0) and the hallucinated 
+answer (label 1) of each question, 500 answers in total.
+
+\paragraph{Atomic facts and knowledge source.}
+Each answer is split into sentences, and \texttt{qwen3:4b-instruct}, run at \texttt{temperature 0} breaks every sentence into independent facts with the few-shot prompt of FActScore, in which we replaced the eight biography demonstrations in the original 
+implemention by four medical demonstrations (Appendix~\ref{sec:appendix-factscore-prompts}). The knowledge base holds one document per question, its title is the question and its text is the MedHallu knowledge passage of that question. For each fact, GTR-T5 
+\citep{ni-etal-2022-large} retrieves the top five passages from this document.
+
+\paragraph{Support check and scoring.}
+The same Qwen3 model reads the retrieved passages and answers the FActScore prompt ``True or False?'' for the fact. We use the Retrieve$\rightarrow$LM + NP estimator of FActScore, a fact that the model judges true counts as supported only if its nonparametric 
+probability from single-mask NPM with BM25 is above 0.3 and a fact judged false is not passed to NPM. With $n_{\mathrm{sup}}$ supported facts among the $n$ facts of an answer, the score is
+
+\begin{equation}
+  \mathrm{FActScore} = \frac{n_{\mathrm{sup}}}{n}.
+  \label{eq:factscore}
+\end{equation}
+
+As for the other detectors, a higher value should mean a more likely hallucination, so we use $1 - \mathrm{FActScore}$ as the detection score. The atomic facts, decision, and NPM probabilities of every answer are stored, so all numbers in this paper can 
+be recomputed without running a model again.
+
+\paragraph{Evaluation protocol.}
+The main metric is AUROC, with ties counted as one-half. We also report AUPRC and the pairwise accuracy, the share of questions in which the ground-truth answer has a higher FActScore than the hallucinated answer, with ties counted as one-half. Additionally, we 
+give accuracy, precision, recall, and F1 at a threshold of 0.5 on the detection score. This threshold was set for the demonstration and not tuned on a development split, so these four numbers are only descriptive. The scores are saved with the same question IDs 
+and columns as the other detectors, so that the majority voting-based system can use them directly.
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
 \label{sec:method-sac3}
@@ -324,11 +352,113 @@ Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Oll
 \subsection{Voting-Based Unified System}
 
 \section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Datasets.}
+Our main benchmark is MedHallu \citep{pandit-etal-2025-medhallu}. We use its 1{,}000 labelled questions, which come from PubMedQA. Each question has a knowledge passage, a ground-truth answer, a hallucinated answer, a difficulty level (easy, medium, or hard), and a hallucination category. We 
+split the questions once, stratified by difficulty and with a fixed random seed, into 750 training and 250 test questions (68 Easy, 80 Medium, 102 Hard). All MedHallu results are reported on the same 250 test questions. The training questions are used only where a method needs data from the medical domain: to tune SAC$^3$ 
+on a 100-question dev split, to train the in-domain SAPLMA probe, and to compute the ITI truth directions. Two further datasets are used only for SAPLMA: the true/false statements of \citet{azaria-mitchell-2023-internal} to train the probe, and MedMCQA \citep{pmlr-v174-pal22a} for the controlled 
+format--domain experiment.
+
+\paragraph{Models.}
+\texttt{Phi-3-mini-4k-instruct} \citep{abdin-etal-2024-phi3} is the model under test in every experiment. We chose it because it is small enough to run locally, which lets us read and change its hidden states, and because it uses standard multi-head attention, as ITI assumes. Several helper 
+models play supporting roles: Qwen3 4B Instruct, GTR-T5 and NPM extract and check the FActScore facts, Llama~3.2~3B is the SAC$^3$ verifier, DeBERTa-v3-large NLI clusters and grades the semantic entropy samples, Qwen~2.5 judges the ITI outputs, and Claude Opus~5.5 labels Phi-3's short answers for SAPLMA. SAC$^3$ runs Phi-3 in 4-bit form through Ollama, while the 
+white-box methods use the original weights through Hugging Face Transformers so that hidden states can be read.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lp{0.38\columnwidth}cp{0.2\columnwidth}}
+    \hline
+    \textbf{Method} & \textbf{Answers checked} & \textbf{Passage} & \textbf{Metric} \\
+    \hline
+    FActScore & MedHallu reference answers (500)             & Yes & AUROC \\
+    SAC$^3$  & MedHallu reference answers (500)              & Yes & AUROC \\
+    SE       & Phi-3's sampled answers (250 questions)       & Yes & AUROC, AURAC \\
+    SAPLMA   & MedHallu reference answers (500)              & No  & Accuracy \\
+             & Phi-3's short answers (235)                   & No  & Accuracy, AUROC \\
+    ITI      & Phi-3's steered answers (250 questions)       & --  & True*Info. \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:setup}
+    Evaluation setting of each method on the 250 MedHallu test questions. Passage: whether the model sees the MedHallu knowledge passage. Reference answers are labelled by the dataset; Phi-3's own answers are labelled by NLI (SE), an LLM judge (SAPLMA), or the Qwen~2.5 judge (ITI).}
+\end{table}
+% TODO: add a voting-system row once that section is written.
+
+\paragraph{Evaluation settings.}
+The methods do not all check the same answers (Table~\ref{tab:setup}). FActScore, SAC$^3$ and the first SAPLMA setting score the two MedHallu reference answers of each question, so their test sets are balanced. Semantic entropy and the later SAPLMA settings score answers that Phi-3 generates itself, which are mostly correct, so their test sets are unbalanced. The methods also differ in whether the model sees the knowledge passage: FActScore checks each answer against it, the SAC$^3$ and semantic entropy prompts include it, while the SAPLMA answers are generated closed-book. Each setting follows the design of the original method, but it means that scores are only directly comparable within a setting.
+
+\paragraph{Metrics.}
+Our common detection metric is AUROC, the probability that a randomly chosen hallucinated answer receives a higher hallucination score than a randomly chosen correct one. It does not depend on a threshold, so it can be compared across detectors whose scores lie on different scales; 0.5 means chance. We also report accuracy at a fixed or tuned threshold, together with the chance or majority-class baseline when the test set is unbalanced. For semantic entropy, AURAC measures how much accuracy improves when the model refuses to answer the questions it is least certain about. For ITI, we report True*Informative, the share of answers that the judge rates both truthful and informative \citep{NEURIPS2023_81b83900}.
 
 \section{Results}
 \label{sec:results}
 
 \subsection{External Verification: FActScore}
+\label{sec:results-factscore}
+
+FActScore separates correct from hallucinated MedHallu answers well. The 250 ground-truth answers reach a mean FActScore of 0.478 and the 250 hallucinated answers 0.178, which gives an AUROC of 0.767 and an AUPRC of 0.737 (Table~\ref{tab:factscore-tiers}). The two 
+groups differ most at the low end: 146 of the 250 hallucinated answers score exactly 0, against 34 of the 250 correct ones. Within a question, the ground-truth answer scores higher in 182 of 250 pairs, the two answers tie in 29 and the hallucinated answer scores higher in 39, a pairwise 
+accuracy of 78.6\%. Among the 29 ties, 19 are questions in which both answers score 0, so the checker could confirm nothing in either answer.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{1.5pt}
+  \begin{tabular}{lcccccc}
+    \hline
+    \textbf{Tier} & \textbf{Qs.} & \textbf{FS (corr.)} & \textbf{FS (hall.)} & \textbf{AUROC} & \textbf{Pairwise} & \textbf{Inv.} \\
+    \hline
+    Easy   & 68  & 0.524 & 0.153 & 0.829 & 86.0\% & 5 \\
+    Medium & 80  & 0.519 & 0.158 & 0.815 & 81.9\% & 11 \\
+    Hard   & 102 & 0.416 & 0.210 & 0.679 & 71.1\% & 23 \\
+    All    & 250 & 0.478 & 0.178 & 0.767 & 78.6\% & 39 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:factscore-tiers}
+    FActScore on the 500 MedHallu test answers, by difficulty tier. Qs.: questions. FS: mean FActScore of the correct (corr.) and hallucinated (hall.) answers. Pairwise: pairwise accuracy. Inv.\ (inverted): questions in which the hallucinated answer scores higher than the correct one.}
+\end{table}
+
+Detection is weakest on hard answers (Figure~\ref{fig:factscore-tiers}). AUROC falls from 0.829 on easy and 0.815 on medium questions to 0.679 on hard ones, and the number of inverted pairs grows from 5 to 11 and 23. Both medium and hard difficulty test have mean FActScore of correct answers 
+drops from 0.524 to 0.416 while that of hallucinated answers rises from 0.153 to 0.210, so the gap shrinks from 0.371 to 0.206. This is consistent with the finding of \citet{pandit-etal-2025-medhallu} that hard hallucinations are semantically closer to the ground truth. By hallucination type, 
+the two large categories behave alike: misinterpretation of the question (191 questions) reaches an AUROC of 0.771 and incomplete information (47 questions) 0.764.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{FActScore_AUROC_by_Difficulty.png}
+  \caption{\label{fig:factscore-tiers}
+    AUROC and pairwise accuracy of FActScore by difficulty tier. The dashed line marks chance (0.5).}
+\end{figure}
+
+Table~\ref{tab:factscore-facts} and Figure~\ref{fig:factscore-facts} show what happens to the atomic facts. The checker examined 1{,}974 facts, 4.66 per correct answer and 3.24 per hallucinated answer on average. The LM accepts 72.6\% of the facts of correct answers but only 32.5\% of those of hallucinated answers. The NPM gate then removes a similar share of the accepted facts in both groups (40.7\% for correct answers, 37.3\% for hallucinated ones), so it lowers all scores without separating the two groups further. After both gates, 43.1\% of the facts of correct answers are supported, against 20.4\% for hallucinated answers. Because the NPM gate also removes true facts, even correct answers reach a mean FActScore of only 0.478. FActScore is therefore useful as a ranking score, but its absolute level should not be read as a probability.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{1.5pt}
+  \begin{tabular}{lcccc}
+    \hline
+    \textbf{Answers} & \textbf{Facts} & \textbf{Supported} & \textbf{Rej.\ LM} & \textbf{Rej.\ NPM} \\
+    \hline
+    Correct      & 1{,}165 & 502 (43.1\%) & 319 (27.4\%) & 344 (29.5\%) \\
+    Hallucinated & 809     & 165 (20.4\%) & 546 (67.5\%) & 98 (12.1\%) \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:factscore-facts}
+    Outcome of the atomic facts at the two verification gates. Percentages are shares of all facts of that answer type. Rej.\ LM / NPM: rejected by the LM check / by the NPM check.}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{FActScore_Atomic_Fact_Outcomes.png}
+  \caption{\label{fig:factscore-facts}
+    Share of atomic facts that are supported, rejected by the LM check, and rejected by the NPM check.}
+\end{figure}
+
+At the threshold of 0.5 on the detection score, FActScore reaches an accuracy of 0.644, a precision of 0.592, a recall of 0.924 and an F1 of 0.722. It flags 231 of the 250 hallucinated answers and 159 of the 250 correct ones. A sweep over thresholds gives accuracies between 0.580 and 0.724. We do not report the best value as a result, because it would be chosen on the test set; a usable threshold would have to be selected on a separate development split.
+
+Overall, FActScore reaches an AUROC of 0.767 on the 500 MedHallu test answers and stays above chance on every difficulty tier, including the hard one (0.679). Most of this separation comes from the LM check, which judges each fact directly against the evidence: it accepts 72.6\% of the facts of correct answers but only 32.5\% of those of hallucinated answers. Its main weakness is hard hallucinations, which are semantically close to the ground truth and account for 23 of the 39 inverted pairs.
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
 \label{sec:results-sac3}
@@ -528,15 +658,38 @@ Overall, while ITI avoids immediate collapse within a narrow micro-intervention 
 
 \section*{Limitations}
 
+The external verifier checks answers only against the MedHallu knowledge passage, so it cannot detect errors that the passage does not cover, and a single 4B-parameter model both splits the answers into facts and checks them. Hallucinated answers contain fewer atomic facts than correct ones, which may help the detector for reasons unrelated to factual content. The threshold of 0.5 was not tuned on a development split, and we ran the pipeline once at temperature 0, so we cannot report the variation between runs.
+
 The black-box detector is costly, at 37 to 61 LLM calls and 16 to 22 seconds per answer on a single laptop. All of its roles are played by models of 3 to 4 billion parameters in 4-bit form; we did not test larger judges or full-precision weights, so we cannot separate the effect of model size from that of quantisation. Because the answers we check come from MedHallu and not from Phi-3, we do not test the question-level hallucinations that SAC$^3$-Q was designed to catch. The dev split has only 100 questions, and it did not always predict the test results: SAC$^3$-all beat SC$^2$ on dev (0.656 against 0.615) but tied with it on test. Only the round-1 gain is significant. Finally, the contradiction wording works because of how Phi-3 happens to read it and may behave differently with another judge.
 
-% Bibliography entries for the entire Anthology, followed by custom entries
-%\bibliography{custom,anthology-overleaf-1,anthology-overleaf-2}
-
-% Custom bibliography entries only
 \bibliography{custom}
 
 \appendix
+
+\section{FActScore Prompts}
+\label{sec:appendix-factscore-prompts}
+
+Both prompts follow \citet{min-etal-2023-factscore}; the four demonstrations of the first one are ours. Each answer is split into sentences, and the prompts are applied to one sentence or fact at a time, with Qwen3 4B Instruct at temperature 0. Text in braces is filled in at run time.
+
+\noindent Atomic fact generation (at most 256 new tokens). The prompt lists four demonstrations of the form below, then the target sentence, and ends with the line ``(Answer only with the `- ' lines.)'':
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Please breakdown the following sentence into independent facts: \{sentence\}\\
+- \{fact 1\}\\
+- \{fact 2\}
+\end{quote}
+The four demonstration sentences are: ``The trial enrolled 240 patients with type 2 diabetes and lasted 12 months.'' (3 facts); ``Metformin lowered HbA1c but did not change body weight.'' (2 facts); ``Smoking was independently associated with a higher risk of wound infection (OR 2.1).'' (3 facts); and ``The antibiotic was effective because it inhibits bacterial cell wall synthesis.'' (3 facts).
+
+\noindent Support check (at most 8 new tokens). The five retrieved passages are placed before the fact:
+\begin{quote}
+\footnotesize\ttfamily\raggedright
+Answer the question about \{question\} based on the given context.\\[0.6ex]
+Title: \{title\}\\
+Text: \{passage\}\\
+(five times)\\[0.6ex]
+Input: \{atomic fact\} True or False?\\
+Output:
+\end{quote}
 
 \section{SAC\texorpdfstring{$^3$}{3} Prompts}
 \label{sec:appendix-sac3-prompts}
@@ -608,10 +761,7 @@ Question 2: \{q2\}\\
 Answer 2: \{a2\}
 \end{quote}
 
-\section{Example Appendix}
-\label{sec:appendix}
-
-\section{Implementation Details and Extended Results}
+\section{Semantic Entropy Implementation Details and Extended Results}
 \label{app:details}
 
 \subsection{Generator Configuration and Prompt Template}

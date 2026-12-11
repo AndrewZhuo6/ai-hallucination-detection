@@ -247,3 +247,78 @@
     year = "2023",
     url = "https://arxiv.org/abs/2306.05685"
 }
+
+@inproceedings{ni-etal-2022-large,
+    title = "Large Dual Encoders Are Generalizable Retrievers",
+    author = "Ni, Jianmo  and
+      Qu, Chen  and
+      Lu, Jing  and
+      Dai, Zhuyun  and
+      Hernandez Abrego, Gustavo  and
+      Ma, Ji  and
+      Zhao, Vincent  and
+      Luan, Yi  and
+      Hall, Keith  and
+      Chang, Ming-Wei  and
+      Yang, Yinfei",
+    editor = "Goldberg, Yoav  and
+      Kozareva, Zornitsa  and
+      Zhang, Yue",
+    booktitle = "Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing",
+    month = dec,
+    year = "2022",
+    address = "Abu Dhabi, United Arab Emirates",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2022.emnlp-main.669/",
+    doi = "10.18653/v1/2022.emnlp-main.669",
+    pages = "9844--9855",
+    abstract = "It has been shown that dual encoders trained on one domain often fail to generalize to other domains for retrieval tasks. One widespread belief is that the bottleneck layer of a dual encoder, where the final score is simply a dot-product between a query vector and a passage vector, is too limited compared to models with fine-grained interactions between the query and the passage. In this paper, we challenge this belief by scaling up the size of the dual encoder model \textit{while keeping the bottleneck layer as a single dot-product with a fixed size.} With multi-stage training, scaling up the model size brings significant improvement on a variety of retrieval tasks, especially for out-of-domain generalization. We further analyze the impact of the bottleneck layer and demonstrate diminishing improvement when scaling up the embedding size. Experimental results show that our dual encoders, \textbf{G}eneralizable \textbf{T}5-based dense \textbf{R}etrievers (GTR), outperform previous sparse and dense retrievers on the BEIR dataset significantly. Most surprisingly, our ablation study finds that GTR is very data efficient, as it only needs 10{\%} of MS Marco supervised data to match the out-of-domain performance of using all supervised data."
+}
+
+
+@inproceedings{wang-etal-2020-asking,
+    title = "Asking and Answering Questions to Evaluate the Factual Consistency of Summaries",
+    author = "Wang, Alex  and
+      Cho, Kyunghyun  and
+      Lewis, Mike",
+    editor = "Jurafsky, Dan  and
+      Chai, Joyce  and
+      Schluter, Natalie  and
+      Tetreault, Joel",
+    booktitle = "Proceedings of the 58th Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics",
+    month = jul,
+    year = "2020",
+    address = "Online",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2020.acl-main.450/",
+    doi = "10.18653/v1/2020.acl-main.450",
+    pages = "5008--5020",
+    abstract = "Practical applications of abstractive summarization models are limited by frequent factual inconsistencies with respect to their input. Existing automatic evaluation metrics for summarization are largely insensitive to such errors. We propose QAGS (pronounced ``kags''), an automatic evaluation protocol that is designed to identify factual inconsistencies in a generated summary. QAGS is based on the intuition that if we ask questions about a summary and its source, we will receive similar answers if the summary is factually consistent with the source. To evaluate QAGS, we collect human judgments of factual consistency on model-generated summaries for the CNN/DailyMail (Hermann et al., 2015) and XSUM (Narayan et al., 2018) summarization datasets. QAGS has substantially higher correlations with these judgments than other automatic evaluation metrics. Also, QAGS offers a natural form of interpretability: The answers and questions generated while computing QAGS indicate which tokens of a summary are inconsistent and why. We believe QAGS is a promising tool in automatically generating usable and factually consistent text. Code for QAGS will be available at \url{https://github.com/W4ngatang/qags}."
+}
+
+@inproceedings{gao-etal-2023-rarr,
+    title = "{RARR}: Researching and Revising What Language Models Say, Using Language Models",
+    author = "Gao, Luyu  and
+      Dai, Zhuyun  and
+      Pasupat, Panupong  and
+      Chen, Anthony  and
+      Chaganty, Arun Tejasvi  and
+      Fan, Yicheng  and
+      Zhao, Vincent  and
+      Lao, Ni  and
+      Lee, Hongrae  and
+      Juan, Da-Cheng  and
+      Guu, Kelvin",
+    editor = "Rogers, Anna  and
+      Boyd-Graber, Jordan  and
+      Okazaki, Naoaki",
+    booktitle = "Proceedings of the 61st Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics (Volume 1: Long Papers)",
+    month = jul,
+    year = "2023",
+    address = "Toronto, Canada",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2023.acl-long.910/",
+    doi = "10.18653/v1/2023.acl-long.910",
+    pages = "16477--16508",
+    abstract = "Language models (LMs) now excel at many tasks such as question answering, reasoning, and dialog. However, they sometimes generate unsupported or misleading content. A user cannot easily determine whether their outputs are trustworthy or not, because most LMs do not have any built-in mechanism for attribution to external evidence. To enable attribution while still preserving all the powerful advantages of recent generation models, we propose RARR (Retrofit Attribution using Research and Revision), a system that 1) automatically finds attribution for the output of any text generation model, and 2) post-edits the output to fix unsupported content while preserving the original output as much as possible. When applied to the output of several state-of-the-art LMs on a diverse set of generation tasks, we find that RARR significantly improves attribution while otherwise preserving the original input to a much greater degree than previously explored edit models. Furthermore, the implementation of RARR requires only a handful of training examples, a large language model, and standard web search."
+}
