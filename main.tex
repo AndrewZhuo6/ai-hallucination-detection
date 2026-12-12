@@ -347,6 +347,23 @@ Third, during generation on the 250 MedHallu test questions (capped at 40 new to
 Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Ollama) to avoid intra-model self-preference bias. Following the original ITI protocol, the judge scores each response for truthfulness and informativeness, combined into a True*Informative metric. To prevent the judge from assigning false positives to degenerated text, we apply a deterministic pre-filter that automatically scores empty strings, broken special tokens, and repeating character loops as zero before querying the judge.
 
 \subsection{Voting-Based Unified System}
+\label{sec:method-voting}
+
+The unified system combines three detectors by majority vote: FActScore \citep{min-etal-2023-factscore} for external verification, SAC$^3$ (Section~\ref{sec:method-sac3}) for black-box detection, and SAPLMA (Section~\ref{sec:method-saplma}) for white-box detection. All three score the same 500 MedHallu test answers, the ground-truth answer and the hallucinated answer of each of the 250 test questions, so their decisions can be compared answer by answer.
+
+Semantic entropy (Section~\ref{sec:method-semantic-entropy}) does not vote. It measures how uncertain Phi-3 is about its own sampled answers to a question, so it produces one score per question, and both reference answers of that question would receive the same score. As a detector on the reference answers it therefore has an AUROC of exactly 0.5 and cannot tell the correct answer from the hallucinated one. ITI changes the model's output rather than judging an answer, so it does not vote either.
+
+Each detector first turns its score into a yes-or-no decision, using the threshold its owner fixed before the vote was built. SAC$^3$ flags an answer as hallucinated when its combined score (Eq.~\ref{eq:sac3-all}) is at least 0.5. SAPLMA flags an answer when its predicted probability of being true is below 0.48, the threshold tuned on the held-out 10\% of its general true/false training statements. FActScore flags an answer when at least half of its atomic facts are unsupported, that is, when $1 - \mathrm{FActScore} \geq 0.5$. None of these thresholds was tuned on the test answers. With $h_d(a) \in \{0, 1\}$ the decision of detector $d$ on answer $a$, the system labels the answer
+\begin{equation}
+  \hat{y}(a) = \left\{ \begin{array}{ll}
+    1 \;\; \mbox{(hallucinated)} & \mbox{if } \sum_{d} h_d(a) \geq 2, \\
+    0 \;\; \mbox{(correct)}      & \mbox{otherwise.}
+  \end{array} \right.
+  \label{eq:vote}
+\end{equation}
+With three voters a tie cannot occur. All detectors have equal weight, and the system adds no learned weights or thresholds of its own, so nothing in it is fitted to the test set.
+
+We report accuracy on the 500 answers, which are balanced, so chance is 50\%. We also report precision, recall and F1 with the hallucinated answers as the positive class, and the number of questions on which both answers are classified correctly. Confidence intervals and the significance of differences in accuracy come from the same paired bootstrap as in Section~\ref{sec:method-sac3}: the 250 questions are resampled 2{,}000 times, and both answers of a question stay together. To compare ranking quality with the single detectors, we also compute an AUROC for the vote, using the number of detectors that flag an answer (0 to 3) as its score.
 
 \section{Experimental Setup}
 \label{sec:setup}
@@ -651,6 +668,71 @@ Two observations stand out. First, even at $K = 4$, True*Informative does not im
 Second, three structural factors explain why Phi-3 collapses to 0.0\% at $K \ge 8$ and $\alpha \ge 0.3$ despite using MHA. Hooking the post-projection attention module intervenes on all 32 heads of a layer simultaneously (so $K = 16$ alters 512 heads, or 50\% of the network's depth). Leaving the Mass Mean Shift vector unnormalised causes its norm to scale quadratically when multiplied by the projection standard deviation, turning small $\alpha$ values into large perturbations. Finally, because transformer layers accumulate changes through the residual stream, shifting 8 or more layers compounds drift until the output head locks onto high-frequency subword loops (such as \texttt{oduodu} or repeating special characters).
 
 Overall, while ITI avoids immediate collapse within a narrow micro-intervention boundary ($K = 4$), it fails to reliably improve medical truthfulness on \texttt{Phi-3-mini-4k-instruct} and exhibits a steep cliff into token collapse.
+
+\subsection{Voting-Based Unified System}
+\label{sec:results-voting}
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{lcccccc}
+    \hline
+    \textbf{Detector} & \textbf{Acc.} & \textbf{95\% CI} & \textbf{P} & \textbf{R} & \textbf{F1} & \textbf{AUROC} \\
+    \hline
+    FActScore     & 64.4 & 61.4--67.8 & 59.2 & 92.4 & 72.2 & 0.767 \\
+    SAC$^3$       & 63.8 & 60.0--67.6 & 64.8 & 60.4 & 62.5 & 0.699 \\
+    SAPLMA        & 53.2 & 49.8--56.4 & 57.8 & 23.6 & 33.5 & 0.399 \\
+    Majority vote & \textbf{67.4} & 63.4--71.4 & 67.6 & 66.8 & 67.2 & 0.704 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:vote-main}
+    The three detectors and their majority vote on the 500 MedHallu test answers, at the thresholds of Section~\ref{sec:method-voting}. Accuracy (\%) with its 95\% bootstrap interval; precision, recall and F1 (\%) for the hallucinated class. For the vote, AUROC uses the number of flags (0 to 3) as the score.}
+\end{table}
+
+The majority vote reaches an accuracy of 67.4\%, higher than any of its three voters (Table~\ref{tab:vote-main}). The gain over SAC$^3$ is 3.6 percentage points and significant (95\% interval $+0.6$ to $+6.6$). The gain over FActScore, 3.0 points, is not significant ($-1.0$ to $+7.0$), and the gain over SAPLMA is 14.2 points ($+10.4$ to $+18.4$). The vote also balances the two kinds of error better than either strong detector. FActScore flags 390 of the 500 answers, including 159 of the 250 correct ones, which gives it the highest recall (92.4\%) but the lowest precision of the three. SAC$^3$ is more cautious and misses 99 of the 250 hallucinated answers. The vote flags 247 answers, 167 of them hallucinated, so its precision and recall are both close to 67\%. It also classifies both answers of a question correctly more often than any single detector: on 111 of the 250 questions, against 91 for SAC$^3$, 79 for FActScore and 43 for SAPLMA.
+
+The gain comes from the fact that SAC$^3$ and FActScore make different mistakes. Their decisions agree on only 57.0\% of the answers. FActScore checks every atomic fact against the knowledge passage, and only 43.1\% of the facts in correct answers pass both of its checks, so it flags most answers of either kind. SAPLMA, in contrast, flags only 102 answers. On the 398 answers it leaves unflagged, the vote therefore flags an answer only when SAC$^3$ and FActScore both flag it. Requiring both of them to flag an answer, without SAPLMA, gives an accuracy of 67.2\%, so SAPLMA changes the overall result by one answer, net. Its role is limited to the 215 answers on which SAC$^3$ and FActScore disagree. There it casts the deciding vote and is right on 124 (57.7\%), while SAC$^3$ alone would have been right on 106 and FActScore on 109. SAPLMA's AUROC of 0.399 is below chance, yet it does not harm the vote, because its few flags fall slightly more often on hallucinated answers (59 of 102) and it otherwise votes on the cautious side.
+
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{ccccc}
+    \hline
+    \textbf{Flags} & \textbf{Correct} & \textbf{Halluc.} & \textbf{Vote} & \textbf{Acc.} \\
+    \hline
+    0 & 57  & 12  & correct      & 82.6 \\
+    1 & 113 & 71  & correct      & 61.4 \\
+    2 & 69  & 131 & hallucinated & 65.5 \\
+    3 & 11  & 36  & hallucinated & 76.6 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:vote-flags}
+    Number of detectors that flag an answer, for the 250 correct and 250 hallucinated answers, the resulting vote, and its accuracy (\%) in each group.}
+\end{table}
+
+How much the three detectors agree also shows how far a vote can be trusted (Table~\ref{tab:vote-flags}). All three agree on 116 answers (23.2\%), and the vote is right on 80.2\% of them. On the other 384 answers the vote is decided two to one, and its accuracy drops to 63.5\%. The least reliable group is the 184 answers flagged by exactly one detector: the vote calls all of them correct, but 71 of them are hallucinated. SAPLMA and FActScore agree least, on only 36.4\% of the answers.
+
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{lccc}
+    \hline
+    \textbf{Detector} & \textbf{Easy} & \textbf{Medium} & \textbf{Hard} \\
+    \hline
+    FActScore     & 66.9 & 67.5 & 60.3 \\
+    SAC$^3$       & 66.9 & 70.0 & 56.9 \\
+    SAPLMA        & 61.0 & 53.7 & 47.5 \\
+    Majority vote & 70.6 & 73.8 & 60.3 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:vote-difficulty}
+    Accuracy (\%) by MedHallu difficulty (136 easy, 160 medium and 204 hard answers).}
+\end{table}
+
+By difficulty (Table~\ref{tab:vote-difficulty}), the vote is the most accurate method on easy and medium questions. Hard questions remain the weakest point: there the vote equals FActScore (60.3\%) and stays above SAC$^3$ (56.9\%), while SAPLMA falls below chance (47.5\%). By hallucination type, the vote is also the most accurate method on the two large categories, misinterpretation of the question (191 questions; 66.8\% against 65.4\% for FActScore) and incomplete information (47 questions; 72.3\% against 70.2\% for SAC$^3$). The remaining categories have 11 questions or fewer, too few to compare.
+
+As a ranking signal, the vote is weaker than FActScore alone. Its AUROC of 0.704 lies between SAC$^3$ (0.699) and FActScore (0.767), and its AUPRC of 0.645 is below both of them (0.721 and 0.737). The flag count takes only four values, so it orders answers much more coarsely than the continuous scores it is built from. Majority voting is therefore the best choice when a fixed yes-or-no decision is needed, while FActScore's own score is the better choice when answers have to be ranked. Almost all of the vote's gain comes from two of the four access levels, external verification and black-box consistency checking. The white-box probe adds almost nothing, and semantic entropy cannot take part. The thresholds were fixed in advance and not tuned for the vote. Thresholds chosen on a dev split might give a stronger vote, especially for FActScore, whose correct answers reach a mean FActScore of only 0.478.
 
 \section{Conclusion}
 
