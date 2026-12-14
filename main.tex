@@ -112,8 +112,8 @@
 \begin{abstract}
 Hallucination, the generation of fluent but false content, makes large language models (LLMs) risky in healthcare, where errors can endanger patients. Using Phi-3-mini on the MedHallu benchmark, we compare four hallucination detectors that require increasing access to the model: FActScore 
 (external verification), SAC$^3$ (black-box), semantic entropy (grey-box), and SAPLMA (white-box). We also test whether Inference-Time Intervention (ITI) can steer the model towards truthful answers. On the same MedHallu reference answers, FActScore achieves the highest AUROC (0.767), 
-followed by SAC$^3$ (0.699), while SAPLMA falls below chance (0.398) despite full access to the model's hidden states. Semantic entropy, which scores the model's own answers instead, reaches 0.606. A controlled experiment built from MedMCQA shows that SAPLMA fails both because medical facts 
-differ from its general training facts and because it misses claims made early in long answers. ITI never exceeds 18.0\% True*Informative and collapses into repetitive tokens when more layers or stronger shifts are used. These results suggest that greater access to model internals does not 
+followed by SAC$^3$ (0.699), while SAPLMA falls below chance (0.398) despite full access to hidden states. Semantic entropy, scored on the model's own answers, reaches 0.606. A majority vote of FActScore, SAC$^3$, and SAPLMA reaches 67.4\% accuracy on the reference answers, above each of its voters. A controlled MedMCQA experiment shows that SAPLMA fails because medical facts 
+differ from its general training facts and because it misses claims made early in long answers. ITI gives no meaningful gain over the unsteered model (18.0\% vs.\ 17.6\% True*Informative) and collapses into repetitive tokens when more layers or stronger shifts are used. These results suggest that greater access to model internals does not 
 by itself guarantee better hallucination detection or truthfulness steering in the medical domain.
 \end{abstract}
 
@@ -132,12 +132,12 @@ However, these methods are usually evaluated in isolation, with different models
 to the best of our knowledge, no existing work combines detectors from all four access levels into a single, unified system.
 
 In this work, we address these gaps. We evaluate FActScore, SAC$^3$, semantic entropy, and SAPLMA on MedHallu \citep{pandit-etal-2025-medhallu}, a benchmark of medical question--answer pairs containing hallucinated answers. We use MedMCQA \citep{pmlr-v174-pal22a} to build a controlled experiment
-that separates the effects of answer format and medical domain on the white-box detector. We then combine the four detectors into a majority voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
+that separates the effects of answer format and medical domain on the white-box detector. We then combine three of the detectors, FActScore, SAC$^3$, and SAPLMA, into a majority voting-based system and apply ITI to examine whether steering reduces hallucination in medical question answering, and at what cost to output quality. Our contributions are as follows:
 
 \begin{itemize}
     \item We compare hallucination detectors across four access levels (external, black-box, grey-box, and white-box) on medical hallucination.
     \item We identify why white-box detection fails on medical answers, using controlled true/false statements built from MedMCQA.
-    \item We propose a majority voting-based system that unifies detectors from all four access levels into a single decision.
+    \item We propose a majority voting-based system that unifies detectors from three access levels (external, black-box, and white-box) into a single decision.
     \item We investigate whether ITI steering reduces hallucination in the healthcare domain and measure its trade-offs.
 \end{itemize}
 
@@ -390,15 +390,16 @@ white-box methods use the original weights through Hugging Face Transformers so 
     SE       & Phi-3's sampled answers (250 questions)       & Yes & AUROC, AURAC \\
     SAPLMA   & MedHallu reference answers (500)              & No  & Accuracy, AUROC \\
              & Phi-3's short answers (235)                   & No  & Accuracy, AUROC \\
-    ITI      & Phi-3's steered answers (250 questions)       & --  & True*Info. \\
+    ITI      & Phi-3's steered answers (250 questions)       & No  & True*Info. \\
+    Vote     & MedHallu reference answers (500)              & Yes & Accuracy, AUROC \\
     \hline
   \end{tabular}
   \caption{\label{tab:setup}
-    Evaluation setting of each method on the 250 MedHallu test questions. Passage: whether the model sees the MedHallu knowledge passage. Reference answers are labelled by the dataset; Phi-3's own answers are labelled by NLI (SE), an LLM judge (SAPLMA), or the Qwen~2.5 judge (ITI).}
+    Evaluation setting of each method on the 250 MedHallu test questions. Vote: majority vote. Passage: whether the model sees the MedHallu knowledge passage. Reference answers are labelled by the dataset; Phi-3's own answers are labelled by NLI (SE), an LLM judge (SAPLMA), or the Qwen~2.5 judge (ITI).}
 \end{table}
 
 \paragraph{Evaluation settings.}
-The methods do not all check the same answers (Table~\ref{tab:setup}). FActScore, SAC$^3$ and the first SAPLMA setting score the two MedHallu reference answers of each question, so their test sets are balanced. Semantic entropy and the later SAPLMA settings score answers that Phi-3 generates itself, which are mostly correct, so their test sets are unbalanced. The methods also differ in whether the model sees the knowledge passage: FActScore checks each answer against it, the SAC$^3$ and semantic entropy prompts include it, while the SAPLMA answers are generated closed-book. Each setting follows the design of the original method, but it means that scores are only directly comparable within a setting.
+The methods do not all check the same answers (Table~\ref{tab:setup}). FActScore, SAC$^3$, the first SAPLMA setting and the majority vote score the two MedHallu reference answers of each question, so their test sets are balanced. Semantic entropy and the later SAPLMA settings score answers that Phi-3 generates itself, which are mostly correct, so their test sets are unbalanced. The methods also differ in whether the model sees the knowledge passage: FActScore checks each answer against it, the SAC$^3$ and semantic entropy prompts include it, while the SAPLMA and ITI answers are generated closed-book. Each setting follows the design of the original method, but it means that scores are only directly comparable within a setting.
 
 \paragraph{Metrics.}
 Our common detection metric is AUROC, the probability that a randomly chosen hallucinated answer receives a higher hallucination score than a randomly chosen correct one. It does not depend on a threshold, so it can be compared across detectors whose scores lie on different scales; 0.5 means chance. We also report accuracy at a fixed or tuned threshold, together with the chance or majority-class baseline when the test set is unbalanced. For semantic entropy, AURAC measures how much accuracy improves when the model refuses to answer the questions it is least certain about. For ITI, we report True*Informative, the share of answers that the judge rates both truthful and informative \citep{NEURIPS2023_81b83900}.
@@ -668,7 +669,7 @@ Second, three structural factors explain why Phi-3 collapses to 0.0\% at $K \ge 
 
 Overall, while ITI avoids immediate collapse within a narrow micro-intervention boundary ($K = 4$), it yields no meaningful improvement over the 17.6\% unsteered baseline on \texttt{Phi-3-mini-4k-instruct} and exhibits a steep cliff into token collapse.
 
-\subsection{Voting-Based Unified System}
+\subsection{Majority Voting-Based System}
 \label{sec:results-voting}
 
 \begin{table}[t]
@@ -748,6 +749,8 @@ Semantic entropy itself only detects inconsistent confabulations rather than fac
 The white-box detector was tested on one model, and the probe reads only the hidden state of the last token at five layers; other token positions, pooling over the whole answer and other models were not tried. The labels of Phi-3's own answers come from a single LLM judge and were not checked by human annotators, so labelling errors may affect these results. The test set of Phi-3's answers is small (235 answers, 82 of them hallucinated), and most settings use a single training run, so small differences between settings, such as the 1.7-point gain of the in-domain probe, are uncertain. The medical statements of the controlled experiment are built by joining a MedMCQA question stem and an option, which sometimes gives unnatural sentences that differ from the training statements in style as well as in domain. Finally, the layer was selected on the same leave-one-topic-out scores that we report, so the 82.5\% accuracy on general facts is slightly optimistic.
 
 The activation steering experiment (ITI) was also tested on a single 3.8B-parameter model, and our implementation differs from the original formulation in two ways that narrow its stable range. First, because forward hooks were registered on the post-projection output of each attention module rather than on individual attention heads, intervening on $K$ layers shifts all 32 heads in each layer simultaneously, altering up to half of the network's depth at $K = 16$. Second, the Mass Mean Shift vectors were not unit-normalised before multiplying by $\alpha$ and the projection standard deviation, which amplifies perturbations quadratically and accelerates token collapse. In addition, both baseline and steered answers were capped at 40 new tokens, which frequently truncated Phi-3's clinical explanations before a conclusion was stated and kept even the unsteered baseline at 17.6\% True*Informative. Like the other white-box experiments, ITI was run closed-book without the MedHallu knowledge passage. Finally, all outputs were graded by a single local LLM judge (Qwen 2.5) without human clinical annotation; although our deterministic pre-filter removed empty strings and repeating character loops, subtle clinical errors or judge biases may remain.
+
+The majority vote has only three voters, and one of them, SAPLMA, ranks the reference answers below chance (AUROC 0.398), so the vote in practice relies on FActScore and SAC$^3$ and adds little beyond them. Each voter uses the threshold fixed by its own experiment, and none was tuned for the vote. Finally, the vote was computed on a different computer from the one used for the FActScore, semantic entropy and SAPLMA experiments, namely the computer used for SAC$^3$. Recomputing the scores there gives small numerical differences: SAPLMA flags one more answer than in Section~\ref{sec:results-saplma}, so its accuracy in Table~\ref{tab:vote-main} is 53.2\% rather than 53.0\%.
 
 \bibliography{custom}
 
