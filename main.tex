@@ -431,7 +431,7 @@ Table~\ref{tab:factscore-facts} and Figure~\ref{fig:factscore-facts} show what h
 
 At the threshold of 0.5 on the detection score, FActScore reaches an accuracy of 0.644, a precision of 0.592, a recall of 0.924 and an F1 of 0.722. It flags 231 of the 250 hallucinated answers and 159 of the 250 correct ones. A sweep over thresholds gives accuracies between 0.580 and 0.724. We do not report the best value as a result, because it would be chosen on the test set; a usable threshold would have to be selected on a separate development split.
 
-Overall, FActScore reaches an AUROC of 0.767 on the 500 MedHallu test answers and stays above chance on every difficulty tier, including the hard one (0.679). Most of this separation comes from the LM check, which judges each fact directly against the evidence: it accepts 72.6\% of the facts of correct answers but only 32.5\% of those of hallucinated answers. Its main weakness is hard hallucinations, which are semantically close to the ground truth and account for 23 of the 39 inverted pairs.
+Overall, FActScore stays above chance on every difficulty tier. Most of its separation comes from the LM check, which judges each fact directly against the evidence, and its main weakness is hard hallucinations, which account for 23 of the 39 inverted pairs.
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
 \label{sec:results-sac3}
@@ -517,7 +517,7 @@ Stratifying ground-truth QA accuracy by the number of semantic clusters $K$ conf
     \item $K = 3$ (2.4\%, $n = 6$): 66.7\% factual accuracy (19.7 points below the baseline).
 \end{itemize}
 
-Two observations stand out. First, semantic entropy captures epistemic difficulty even without ground-truth labels: at $T = 0.9$, flagged confabulations ($\text{SE} > 0.50$) rise monotonically from 14.7\% on Easy ($n = 68$) to 18.8\% on Medium ($n = 80$) and 20.6\% on Hard ($n = 102$) questions. Case-level NLI audits confirm that this signal stems from pairing paraphrase rescue (e.g., Index~75, collapsing five varied elaborations to $K = 1$, $\text{SE} = 0.0000$) with the global contradiction veto, which blocks transitivity chaining on conflicting claims (e.g., Index~243, $\text{MaxContra} = 0.9858$) and flags fluent, low-lexical-entropy confabulations (e.g., Indices~0 and~211, fragmented into $K = 4$, $\text{SE} > 1.31$).
+Two observations stand out. First, semantic entropy captures epistemic difficulty even without ground-truth labels: at $T = 0.9$, flagged confabulations ($\text{SE} > 0.50$) rise monotonically from 14.7\% on Easy ($n = 68$) to 18.8\% on Medium ($n = 80$) and 20.6\% on Hard ($n = 102$) questions. Case-level NLI audits (Appendix~\ref{app:cases}) confirm that this signal stems from pairing paraphrase rescue with the global contradiction veto, which blocks transitivity chaining on conflicting claims and flags fluent, low-lexical-entropy confabulations.
 
 Second, the remaining 10.6\% error rate within $K = 1$ explains why the AUROC stays at 0.606. These cases represent systematic reading or parametric errors where \texttt{Phi-3-mini} confidently repeats the exact same incorrect clinical conclusion across all five samples.
 
@@ -562,7 +562,7 @@ AUROC 0.44), so no threshold can do better.
 
 Finally, the in-domain diagnostic probe is trained on 706 labelled answers to the training questions (432 correct, 274 hallucinated; 44 unclear answers excluded). Cross-validation accuracy ranges from 61.6\% to 63.9\% across layers, barely above the 61.2\% majority baseline. On the 235 
 test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline, with an AUROC of 0.605. Over five training seeds, the mean is 65.6\%, and one seed falls below the baseline. Because this probe is trained on the model's own labelled answers rather than generic true/false 
-statements, it is a diagnostic, not the original SAPLMA method. Even with in-domain training on the model's own answers, the probe remains far below its 82.5\% accuracy on general facts.
+statements, it is a diagnostic, not the original SAPLMA method. Even with in-domain training on the model's own answers, the probe gains only 1.7 points over its majority baseline, against 32.5 points over chance on general facts (82.5\% vs.\ 50\%).
 
 \begin{table}[t]
   \centering
@@ -587,6 +587,7 @@ Table~\ref{tab:saplma-main} summarises these results. Overall, SAPLMA fails on m
 Phi-3's hidden states barely separate its correct medical answers from its hallucinated ones.
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
+\label{sec:results-iti}
 
 Under the same 40-token generation limit and strict Qwen 2.5 judge, the unsteered \texttt{Phi-3-mini-4k-instruct} baseline ($K = 0$, $\alpha = 0$) achieves 17.6\% True*Informative. This low baseline score largely reflects the 40-token cap, which frequently truncates Phi-3's clinical explanations before a conclusion is stated.
 
@@ -647,19 +648,19 @@ As a ranking signal, the vote is weaker than FActScore alone (AUROC 0.704 agains
 \label{sec:discussion}
 
 \paragraph{More access to the model does not mean better detection.}
-On the 500 MedHallu reference answers, which three of our detectors score in the same way, the ranking is the reverse of the access each detector needs. FActScore, which never looks inside the model, reaches the highest AUROC (0.767), followed by SAC$^3$, which needs only the model's outputs (0.699), while SAPLMA, which reads the model's hidden states, falls below chance (0.398). The gap between FActScore and SAC$^3$ is a tendency rather than a significant result, as their confidence intervals overlap, but the gap to SAPLMA is large. Access to the model is not the only difference, however. FActScore and SAC$^3$ both see the MedHallu knowledge passage, while SAPLMA sees only the question and the answer. What separates the strong detectors from the weak one in our setting is therefore whether the detector can compare an answer with evidence, more than how much of the model it can see. Semantic entropy, the grey-box detector, cannot be placed in this ranking, because it scores Phi-3's own answers rather than the reference answers and gives both answers of a question the same score. On its own task, however, it reaches only a modest AUROC of 0.606, so it gives no sign that access to the model's output probabilities makes detection easier.
+On the 500 MedHallu reference answers, which three of our detectors score in the same way, the ranking is the reverse of the access each detector needs. FActScore, which never looks inside the model, reaches the highest AUROC (0.767), followed by SAC$^3$, which needs only the model's outputs (0.699), while SAPLMA, which reads the model's hidden states, falls below chance (0.398). The gap between FActScore and SAC$^3$ is a tendency rather than a significant result, as their confidence intervals overlap, but the gap to SAPLMA is large. Access to the model is not the only difference, however. FActScore and SAC$^3$ both see the MedHallu knowledge passage, while SAPLMA sees only the question and the answer. What separates the strong detectors from the weak one in our setting is therefore whether the detector can compare an answer with evidence, more than how much of the model it can see. Semantic entropy, the grey-box detector, cannot be placed in this ranking, because it scores Phi-3's own answers rather than the reference answers, but its modest AUROC of 0.606 on its own task gives no sign that access to the model's output probabilities makes detection easier.
 
 \paragraph{Phi-3's internal states carry little signal about medical truth.}
-The two white-box experiments point in the same direction. SAPLMA's failure has three causes (Section~\ref{sec:results-saplma}): its last-token reading misses claims made early in long answers, its general-fact training does not transfer to medicine, and even a probe trained on Phi-3's own medical answers stays close to the majority baseline (66.8\% against 65.1\%; AUROC 0.605). ITI uses the same kind of internal representation to steer the model, and it gives no meaningful gain over the unsteered model (18.0\% against 17.6\% True*Informative) before collapsing into repetitive tokens. If the hidden states of a 3.8B-parameter model barely separate true from false medical answers, a direction computed from them can neither detect nor correct hallucinations reliably. This agrees with the observation of Phi-3's developers that the model lacks the capacity to store much factual knowledge \citep{abdin-etal-2024-phi3}, and it suggests that white-box methods should be tested on larger models before they are used in the medical domain.
+The two white-box experiments point in the same direction: even a probe trained on Phi-3's own medical answers barely beats the majority baseline (Section~\ref{sec:results-saplma}), and steering along a truth direction gives no meaningful gain before the model collapses (Section~\ref{sec:results-iti}). If the hidden states of a 3.8B-parameter model barely separate true from false medical answers, a direction computed from them can neither detect nor correct hallucinations reliably. This agrees with the observation of Phi-3's developers that the model lacks the capacity to store much factual knowledge \citep{abdin-etal-2024-phi3}, and it suggests that white-box methods should be tested on larger models before they are used in the medical domain.
 
 \paragraph{Consistency is not correctness.}
-Semantic entropy answers a different question from the other detectors: it measures how uncertain Phi-3 is about its own answer, not whether a given answer is true. On Phi-3's answers it reaches an AUROC of 0.606, and abstaining on the 20\% most uncertain questions raises accuracy from 86.4\% to 89.4\%. Its main blind spot is the model that is consistently wrong. When all five samples repeat the same incorrect claim, the entropy is zero and the error passes unnoticed, which explains most of its remaining errors. The same weakness motivated SAC$^3$ \citep{zhang-etal-2023-sac3}, whose self-check baseline also scores agreement between samples of one model. Methods that rely on agreement between samples of the same small model therefore cannot catch errors the model makes confidently, while a check against evidence can.
+Semantic entropy answers a different question from the other detectors: it measures how uncertain Phi-3 is about its own answer, not whether a given answer is true. Its main blind spot is the model that is consistently wrong: when all five samples repeat the same incorrect claim, the entropy is zero and the error passes unnoticed. The same weakness motivated SAC$^3$ \citep{zhang-etal-2023-sac3}, whose self-check baseline also scores agreement between samples of one model. Methods that rely on agreement between samples of the same small model therefore cannot catch errors the model makes confidently, while a check against evidence can.
 
 \paragraph{Hard hallucinations remain the main challenge.}
-Every detector that scores the reference answers is weakest on the hard tier: FActScore falls to an AUROC of 0.679, the final SAC$^3$ to 0.611, and SAPLMA to 0.266, and the majority vote reaches only 60.3\% accuracy there. Hard hallucinations are semantically close to the ground truth \citep{pandit-etal-2025-medhallu}, so they keep the conclusion of the correct answer while changing a detail. Our SAC$^3$ analysis showed that a small judge tends to match the stated conclusion rather than the reasoning, which is exactly where these hallucinations differ.
+Every detector that scores the reference answers, and the majority vote, is weakest on the hard tier. Hard hallucinations are semantically close to the ground truth \citep{pandit-etal-2025-medhallu}, so they keep the conclusion of the correct answer while changing a detail. Our SAC$^3$ analysis showed that a small judge tends to match the stated conclusion rather than the reasoning, which is exactly where these hallucinations differ.
 
 \paragraph{Combining detectors helps when they make different mistakes.}
-The majority vote reaches 67.4\% accuracy, higher than any of its voters, because FActScore and SAC$^3$ fail in different ways: FActScore flags most answers, SAC$^3$ is cautious, and their decisions agree on only 57.0\% of the answers. SAPLMA, in contrast, changes the result by a single answer. A detector improves a vote only if it is better than chance and its errors differ from those of the others, so diversity matters more than the number of voters. Because the flag count takes only four values, the vote ranks answers worse than FActScore's own score (AUROC 0.704 against 0.767). In practice, the vote suits a fixed yes-or-no decision, while FActScore's score suits ranking answers for review.
+The majority vote beats each of its voters because FActScore and SAC$^3$ fail in different ways, while SAPLMA changes the result by a single answer. A detector improves a vote only if it is better than chance and its errors differ from those of the others, so diversity matters more than the number of voters. In practice, the vote suits a fixed yes-or-no decision, while FActScore's score suits ranking answers for review.
 
 \paragraph{Practical implications.}
 For medical question answering with a small local model, our results favour detectors that check an answer against evidence. They also show the cost of each choice: SAC$^3$ needs 37 to 61 LLM calls per answer, while SAPLMA needs a single forward pass but does not work in this setting. FActScore performs best, but it depends on a relevant knowledge passage, which MedHallu supplies and which a real clinical system would first have to retrieve. These and further limitations of each experiment are listed in the Limitations section.
@@ -671,6 +672,8 @@ We compared four hallucination detectors that require increasing access to a lan
 Future work should test larger models (including medically trained models) as checkers, judges, and probe targets, retrieve evidence instead of relying on the given knowledge passage, read the hidden states at more token positions, and tune the thresholds and weights of the vote on a separate development split.
 
 \section*{Limitations}
+
+All our experiments use a single dataset, MedHallu, whose questions come from PubMedQA and are in English, and all MedHallu results come from one test split of 250 questions. The target model is always Phi-3, so we cannot say how the results change with model size or family. The methods are also tested in different settings (Section~\ref{sec:setup}): some score the MedHallu reference answers and others Phi-3's own answers, and only some see the knowledge passage, so their scores are only directly comparable within a setting.
 
 The external verifier checks answers only against the MedHallu knowledge passage, so it cannot detect errors that the passage does not cover, and a single 4B-parameter model both splits the answers into facts and checks them. Hallucinated answers contain fewer atomic facts than correct ones, which may help the detector for reasons unrelated to factual content. The threshold of 0.5 was not tuned on a development split, and we ran the pipeline once at temperature 0, so we cannot report the variation between runs.
 
@@ -717,7 +720,10 @@ Input: \{atomic fact\} True or False?\\
 Output:
 \end{quote}
 
-\section{SAC\texorpdfstring{$^3$}{3} Prompts}
+\section{SAC\texorpdfstring{$^3$}{3} Details}
+\label{sec:appendix-sac3}
+
+\subsection{Prompts}
 \label{sec:appendix-sac3-prompts}
 
 The perturbation, filter and equivalence-check prompts follow Table~7 of \citet{zhang-etal-2023-sac3}; the perturbation and filter prompts add an output-format instruction. The answer, claim and contradiction prompts are ours. Text in braces is filled in at run time.
@@ -786,9 +792,6 @@ Answer 1: \{a1\}\\[0.6ex]
 Question 2: \{q2\}\\
 Answer 2: \{a2\}
 \end{quote}
-
-\section{SAC\texorpdfstring{$^3$}{3} Details}
-\label{sec:appendix-sac3}
 
 \subsection{Component Scores}
 \label{sec:appendix-sac3-scores}
@@ -861,7 +864,7 @@ The comparison with the original paper points the same way. With \texttt{gpt-3.5
 
 By hallucination type, the dominant category, misinterpretation of the question (382 of 500 answers), is harder to detect (0.677) than incomplete information (94 answers, 0.727).
 
-\section{Semantic Entropy Implementation Details and Extended Results}
+\section{Semantic Entropy Details}
 \label{app:details}
 
 \subsection{Generator Configuration and Prompt Template}
@@ -982,7 +985,13 @@ Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.
 \label{fig:app_dashboard}
 \end{figure*}
 
+\subsection{Case-Level Examples}
+\label{app:cases}
 
+Case-level NLI audits illustrate the two mechanisms behind the semantic entropy signal. Paraphrase rescue collapses the five varied elaborations of Index~75 into a single cluster ($K = 1$, $\text{SE} = 0.0000$). The global contradiction veto blocks transitivity chaining on conflicting claims (e.g., Index~243, $\text{MaxContra} = 0.9858$) and flags fluent, low-lexical-entropy confabulations (e.g., Indices~0 and~211, fragmented into $K = 4$, $\text{SE} > 1.31$).
+
+\clearpage
+\makeatletter\global\@colht\textheight\global\@colroom\textheight\global\vsize\textheight\makeatother
 \section{SAPLMA Details}
 \label{sec:appendix-saplma}
 
@@ -1000,6 +1009,28 @@ Phi-3's short answers to the 250 test and 750 training questions were labelled b
 
 \subsection{Input Formats of the Controlled Experiment}
 \label{sec:appendix-saplma-formats}
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lccccc}
+    \hline
+    \textbf{Held-out topic} & \textbf{32} & \textbf{29} & \textbf{25} & \textbf{21} & \textbf{17} \\
+    \hline
+    Animals    & 79.6 & 78.7 & 78.6 & 80.5 & 79.2 \\
+    Cities     & 75.0 & 77.8 & 81.5 & 84.6 & 75.0 \\
+    Companies  & 68.3 & 76.8 & 79.1 & 82.6 & 85.1 \\
+    Elements   & 79.7 & 78.0 & 77.1 & 78.5 & 76.0 \\
+    Facts      & 87.9 & 86.0 & 85.8 & 89.9 & 90.2 \\
+    Inventions & 65.3 & 67.4 & 77.1 & 79.0 & 78.2 \\
+    \hline
+    Mean       & 76.0 & 77.4 & 79.8 & \textbf{82.5} & 80.6 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:saplma-layers}
+    SAPLMA accuracy (\%) on the held-out topic, trained on the other five topics, at a threshold of 0.5. Columns: layer of Phi-3 (of 32).}
+\end{table}
 
 Medical statements come from MedMCQA validation questions with a single correct option, excluding dental questions. We keep stems of at most 20 words that end so that an option completes them (e.g.\ ``\ldots is caused by''), without negations or question words such as \emph{not}, \emph{except}, or \emph{which}, and with four distinct options of at most 5 words, none of the form ``all of the above''. From 500 sampled questions, each yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. General statements are those of the held-out topic in each leave-one-topic-out fold.
 
@@ -1038,29 +1069,6 @@ Answer: Epidural hematoma is caused by Middle meningeal artery. Renal agenesis i
 \label{sec:appendix-saplma-layers}
 
 Table~\ref{tab:saplma-layers} gives the leave-one-topic-out accuracy of the probe at each layer. Layer~21 has the highest mean and is used for all general-trained SAPLMA results. The \emph{inventions} and \emph{companies} topics are the hardest to transfer to at the last layers, while \emph{facts} is the easiest at every layer.
-
-\begin{table}[t]
-  \centering
-  \small
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{lccccc}
-    \hline
-    \textbf{Held-out topic} & \textbf{32} & \textbf{29} & \textbf{25} & \textbf{21} & \textbf{17} \\
-    \hline
-    Animals    & 79.6 & 78.7 & 78.6 & 80.5 & 79.2 \\
-    Cities     & 75.0 & 77.8 & 81.5 & 84.6 & 75.0 \\
-    Companies  & 68.3 & 76.8 & 79.1 & 82.6 & 85.1 \\
-    Elements   & 79.7 & 78.0 & 77.1 & 78.5 & 76.0 \\
-    Facts      & 87.9 & 86.0 & 85.8 & 89.9 & 90.2 \\
-    Inventions & 65.3 & 67.4 & 77.1 & 79.0 & 78.2 \\
-    \hline
-    Mean       & 76.0 & 77.4 & 79.8 & \textbf{82.5} & 80.6 \\
-    \hline
-  \end{tabular}
-  \caption{\label{tab:saplma-layers}
-    SAPLMA accuracy (\%) on the held-out topic, trained on the other five topics, at a threshold of 0.5. Columns: layer of Phi-3 (of 32).}
-\end{table}
-
 
 \section{Majority Vote Details}
 \label{sec:appendix-vote}
