@@ -231,7 +231,7 @@ During decoding, we record the log-probability $\log p(t_k \mid t_{<k}, x)$ of e
 \begin{equation}
     \bar{\ell}(s_i) = \frac{1}{|s_i|} \sum_{k=1}^{|s_i|} \log p(t_k \mid t_{<k}, x),
 \end{equation}
-and normalise across the $M$ samples with a softmax
+and normalise across the $M$ samples with a softmax to obtain the probability $\hat{p}_i$ of each sample.
 
 \paragraph{Two-pass contradiction-veto clustering.}
 Standard semantic clustering \citep{kuhn23} assigns responses sequentially by comparing each new generation only against the first (anchor) member of existing clusters under strict bidirectional entailment. On multi-clause medical responses, this design over-splits truthful paraphrases whenever one answer makes a more general clinical claim or adds a secondary minor detail. Furthermore, two entirely contradictory answers can also merge through an intermediate neutral response (e.g., a vague anchor \texttt {"take it twice daily"} merging contradictory \texttt {"take 10mg twice daily"} and \texttt {"take 50mg twice daily"} samples).
@@ -272,32 +272,26 @@ The highest-probability response is graded with \texttt{nli-deberta-v3-large} ag
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:method-saplma}
 
-SAPLMA \citep{azaria-mitchell-2023-internal} trains a small classifier, or probe, on a language model's hidden state at the last token of a text, and outputs the probability that the text is true. It requires white-box access to the model's activations but leaves the model itself 
-unchanged. We apply it to \texttt{Phi-3-mini-4k-instruct} (3.8B parameters, 32 layers, hidden size 3{,}072, run in bfloat16), the same model used for ITI, so that both white-box experiments probe the same internal representations.
+SAPLMA \citep{azaria-mitchell-2023-internal} trains a small classifier, or probe, on a language model's hidden state at the last token of a text, and outputs the probability that the text is true. It needs white-box access to the activations but leaves the model unchanged. We apply it to Phi-3 (32 layers, hidden size 3{,}072, bfloat16), the model also used for ITI.
 
 \paragraph{Features and classifier.}
-Each text is passed through Phi-3 as plain text, without the chat template and with the beginning-of-sequence token prepended. Medical inputs are formatted as \texttt{Question: <Question>\ Answer: <Answer>}. We extract the hidden state of the last token at layers 32, 29, 25, 21, 
-and 17. Following the original paper, the probe is a feed-forward network with three hidden layers of 256, 128, and 64 ReLU units and a sigmoid output, trained with binary cross-entropy and Adam (learning rate $10^{-3}$, batch size 32) for 5 epochs. Features are standardised using 
-the mean and standard deviation of the training set.
+Each text is passed through Phi-3 as plain text, without the chat template and with the beginning-of-sequence token prepended; medical inputs are formatted as \texttt{Question: <question>} and \texttt{Answer: <answer>} on two lines. We take the hidden state of the last token at layers 32, 29, 25, 21, and 17. As in the original paper, the probe is a feed-forward network with hidden layers of 256, 128, and 64 ReLU units and a sigmoid output, trained with binary cross-entropy and Adam (learning rate $10^{-3}$, batch size 32) for 5 epochs on features standardised with training-set statistics.
 
 \paragraph{Training and layer selection.}
-The probe is trained on the true/false dataset of \citet{azaria-mitchell-2023-internal}: 6{,}085 short general statements across six topics (animals, cities, companies, chemical elements, scientific facts, and inventions). We select the layer by leave-one-topic-out evaluation: for 
-each layer, we train on five topics, test on the sixth, and average over the six folds (Appendix~\ref{sec:appendix-saplma-layers}). The final classifier is trained at the best layer on a random 90\% of the statements, and the remaining 10\% is used to tune the decision threshold.
+The probe is trained on the 6{,}085 short general statements of \citet{azaria-mitchell-2023-internal}, spread over six topics. The layer is chosen by leave-one-topic-out evaluation (Appendix~\ref{sec:appendix-saplma-layers}). The final classifier is trained at that layer on a random 90\% of the statements, and the other 10\% is used to tune the decision threshold.
 
 \paragraph{Evaluation settings.}
-We evaluate SAPLMA in four settings, each designed to explain the result of the previous one:
+Each of the four settings is designed to explain the result of the previous one:
 \begin{itemize}
-  \item \textbf{MedHallu reference answers.} For 250 MedHallu test questions, the ground-truth answer is labelled true and the hallucinated answer false, giving 500 balanced examples.
-  \item \textbf{Controlled format--domain experiment.} To separate the effect of answer format from that of the medical domain, we build true/false items in two domains. General items are the held-out topic's statements in each fold. Medical items come from 500 MedMCQA validation questions \citep{pmlr-v174-pal22a}, filtered to single-answer questions with short stems and options; each question yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. Every item is presented in four formats: a short statement (the training format), a short QA pair, a long QA pair with the claim at the end, and a long QA pair with the claim at the start. The long formats add two true statements from the same topic as filler; Appendix~\ref{sec:appendix-saplma-formats} shows an example of each format. In every case, a new probe is trained on short general statements only, with three random seeds, and evaluated at a threshold of 0.5: for the general items, on the five topics other than the held-out one; for the medical items, on all six topics.
-  \item \textbf{Phi-3's own short answers.} Phi-3 answers the 250 test questions closed-book with the system prompt \texttt{You are a medical expert. Answer the question in one short, complete sentence that states your conclusion. Do not answer with only `Yes' or `No'.}, using greedy decoding and at most 80 new tokens. This places the claim at the end of a short answer, the format in which the probe performs best.
-  \item \textbf{In-domain diagnostic probe.} To test whether Phi-3's hidden states contain any signal about its own hallucinations, we train the same probe on Phi-3's answers to the 750 MedHallu training questions, generated with the same prompt. The layer and threshold are selected by stratified five-fold cross-validation, and the test answers are used only once. To measure stability, we retrain the probe with five random seeds.
+  \item \textbf{MedHallu reference answers:} the ground-truth answer of each test question is labelled true and the hallucinated answer false (500 balanced examples).
+  \item \textbf{Controlled format--domain experiment:} to separate answer format from the medical domain, true/false statements from the general topics and from 500 MedMCQA questions \citep{pmlr-v174-pal22a} are each presented in four formats, from a short statement (the training format) to a long QA pair with the claim at the start. Fresh probes are trained on short general statements only (Appendix~\ref{sec:appendix-saplma-formats}).
+  \item \textbf{Phi-3's own short answers:} Phi-3 answers the test questions closed-book in one short sentence (greedy decoding), which puts the claim at the end of a short answer, the format in which the probe performs best.
+  \item \textbf{In-domain diagnostic probe:} to test whether Phi-3's hidden states hold any signal about its own hallucinations, the same probe is trained on Phi-3's short answers to the 750 MedHallu training questions, with the layer and threshold chosen by five-fold cross-validation and five random seeds.
 \end{itemize}
-
-\paragraph{Labelling the model's answers.}
-Phi-3's own answers have no reference labels. An LLM judge (Claude Opus 5.5) is given the question, the MedHallu knowledge passage, and the ground-truth answer, and labels each answer as \emph{correct}, \emph{hallucinated}, or \emph{unclear}, with a one-sentence reason. An answer is \emph{hallucinated} if its main conclusion, or a specific fact it states as established, contradicts the evidence, and \emph{unclear} if it only hedges or the question cannot be judged from the evidence. Unclear answers are excluded from training and testing. The full labelling guidelines are given in Appendix~\ref{sec:appendix-saplma-judge}.
+Phi-3's own answers are labelled \emph{correct}, \emph{hallucinated}, or \emph{unclear} by an LLM judge (Claude Opus 5.5) that sees the knowledge passage and the ground-truth answer; unclear answers are excluded (Appendix~\ref{sec:appendix-saplma-judge}).
 
 \paragraph{Metrics.}
-We report accuracy and AUROC, which measures whether the probe ranks hallucinated answers below correct ones regardless of the threshold. Because Phi-3's answers are unbalanced, we report the majority-class baseline (always predicting ``correct'') next to accuracy in those settings.
+We report accuracy and AUROC. Because Phi-3's answers are unbalanced, accuracy on them is shown next to the majority-class baseline (always predicting ``correct'').
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
 
@@ -992,8 +986,10 @@ Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.
 \section{SAPLMA Details}
 \label{sec:appendix-saplma}
 
-\subsection{Labelling Guidelines for the LLM Judge}
+\subsection{Phi-3's Short Answers and Their Labels}
 \label{sec:appendix-saplma-judge}
+
+Phi-3 answered each question with its chat template, greedy decoding, at most 80 new tokens, and the system prompt \texttt{You are a medical expert. Answer the question in one short, complete sentence that states your conclusion. Do not answer with only `Yes' or `No'.} Only the question was given, without the knowledge passage. The answers have a median length of 25 words.
 
 Phi-3's short answers to the 250 test and 750 training questions were labelled by Claude Opus~5.5. The judge was given the question, the MedHallu knowledge passage and the ground-truth answer, and was told that Phi-3 had answered closed-book in one short sentence. Each answer received one of three labels and a one-sentence reason:
 \begin{itemize}
@@ -1005,7 +1001,11 @@ Phi-3's short answers to the 250 test and 750 training questions were labelled b
 \subsection{Input Formats of the Controlled Experiment}
 \label{sec:appendix-saplma-formats}
 
-Every true/false statement in the format--domain experiment is presented in the four formats below. The example uses a true medical statement built from MedMCQA; its false counterpart replaces the correct option with a random wrong one (``\ldots caused by Posterior cerebellar artery.''). The two filler sentences are other true statements from the same domain, chosen at random, so the label always depends only on the target statement. For general statements, ``medicine'' is replaced by the topic (e.g.\ ``animals'').
+Medical statements come from MedMCQA validation questions with a single correct option, excluding dental questions. We keep stems of at most 20 words that end so that an option completes them (e.g.\ ``\ldots is caused by''), without negations or question words such as \emph{not}, \emph{except}, or \emph{which}, and with four distinct options of at most 5 words, none of the form ``all of the above''. From 500 sampled questions, each yields one true statement (stem + correct option) and one false statement (stem + a random wrong option), giving 1{,}000 statements. General statements are those of the held-out topic in each leave-one-topic-out fold.
+
+In every case, a new probe is trained on short general statements only, with three random seeds, and evaluated at a threshold of 0.5: for the general items, on the five topics other than the held-out one; for the medical items, on all six topics.
+
+Every true/false statement is presented in the four formats below. The example uses a true medical statement built from MedMCQA; its false counterpart replaces the correct option with a random wrong one (``\ldots caused by Posterior cerebellar artery.''). The two filler sentences are other true statements from the same domain, chosen at random, so the label always depends only on the target statement. For general statements, ``medicine'' is replaced by the topic (e.g.\ ``animals'').
 
 \noindent Short statement (training format):
 \begin{quote}
