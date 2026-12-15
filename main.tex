@@ -242,28 +242,23 @@ Our setup differs from \citet{zhang-etal-2023-sac3} in five ways. They used \tex
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:method-semantic-entropy}
 
-Our implementation of semantic entropy follows a workflow similar to that of the original method of \citet{kuhn23}.
-The method generates several answers to each question, computes the sequence probability of each answer, clusters the answers by meaning with a DeBERTa-based NLI model, computes the probability of each cluster, and finally computes the entropy. We use the 250 MedHallu test questions (\texttt{medhallu\_test\_250.jsonl}), where each instance provides a question, a knowledge passage, a difficulty level (68 easy, 80 medium and 102 hard), and both the ground-truth and the hallucinated answer, which are used only for evaluation.
+Our implementation of semantic entropy follows a workflow similar to that of the original method of \citet{kuhn23}. We use the 250 MedHallu test questions (\texttt{medhallu\_test\_250.jsonl}), where each instance provides a question, a knowledge passage, a difficulty level, and both the ground-truth and the hallucinated answer.
 
 \paragraph{Generation and decoding pipeline.}
-We generate all responses using frozen weights from \texttt{Phi-3-\allowbreak mini-\allowbreak 4k-\allowbreak instruct} (3.8B parameters). Each prompt is framed as a context-based medical question-answering (QA) task: an instruction (\emph{``You are a helpful medical assistant. Answer the question concisely based on the provided background knowledge in 1 to 2 sentences.''}) is followed by the \texttt{Context Knowledge} passage and the target \texttt{Question}. Because the evidence for the answer lies within the \texttt{Context Knowledge} passage, model errors in this setting are failures of faithfulness and clinical reasoning.
+All responses are generated via \texttt{Phi-3-\allowbreak mini-\allowbreak 4k-\allowbreak instruct} (3.8B parameters). Each prompt follows this structure: an instruction (\emph{``You are a helpful medical assistant. Answer the question concisely based on the provided background knowledge in 1 to 2 sentences.''}) is followed by the \texttt{Context Knowledge} passage and the target \texttt{Question}.
 
-For every question $x$, we draw $M = 5$ sequences $\{s_1, \dots, s_5\}$ using nucleus sampling ($\text{top-}p = 0.9$) at two temperatures. The temperature $T = 0.9$ is chosen to probe a wider range of possible wordings, while $T = 0.5$ is used mainly to evaluate answer correctness.
+For every question $x$, we draw $M = 5$ sequences $\{s_1, \dots, s_5\}$ using nucleus sampling ($\text{top-}p = 0.9$) with two different temperatures ($T = 0.9$ to probe response variety, $T = 0.5$ to mainly evaluate accuracy).
 
-During decoding, we record the log-probability $\log p(t_k \mid t_{<k}, x)$ of each token. To avoid penalising answers for their length, we compute the mean log-probability of all tokens in a sequence and normalise across the $M$ samples with a softmax:
-
+During decoding, we record the log-probability $\log p(t_k \mid t_{<k}, x)$ of each token. To avoid penalising answers for their length, we compute the mean log-probability of all tokens in a sequence:
 \begin{equation}
     \bar{\ell}(s_i) = \frac{1}{|s_i|} \sum_{k=1}^{|s_i|} \log p(t_k \mid t_{<k}, x),
 \end{equation}
-
-\begin{equation}
-    \hat{p}_i = \frac{\exp\bigl(\bar{\ell}(s_i) - \max_j \bar{\ell}(s_j)\bigr)}{\sum_{j=1}^{M} \exp\bigl(\bar{\ell}(s_j) - \max_{j'} \bar{\ell}(s_{j'})\bigr)}.
-\end{equation}
+and normalise across the $M$ samples with a softmax
 
 \paragraph{Two-pass contradiction-veto clustering.}
-Standard semantic clustering \citep{kuhn23} assigns responses sequentially by comparing each new generation only against the first (anchor) member of existing clusters under strict bidirectional entailment. On multi-clause medical responses, this greedy anchor-only design over-splits truthful paraphrases whenever one answer makes a more general clinical claim or adds a secondary detail. On the other hand, relaxed anchor-only matching allows order-dependent transitivity chains where two mutually contradictory answers can merge through an intermediate neutral response (e.g., a vague anchor \texttt {"take it twice daily"} merging contradictory \texttt {"take 10mg twice daily"} and \texttt {"take 50mg twice daily"} samples).
+Standard semantic clustering \citep{kuhn23} assigns responses sequentially by comparing each new generation only against the first (anchor) member of existing clusters under strict bidirectional entailment. On multi-clause medical responses, this design over-splits truthful paraphrases whenever one answer makes a more general clinical claim or adds a secondary minor detail. Furthermore, two entirely contradictory answers can also merge through an intermediate neutral response (e.g., a vague anchor \texttt {"take it twice daily"} merging contradictory \texttt {"take 10mg twice daily"} and \texttt {"take 50mg twice daily"} samples).
 
-\citet{Farquhar2024} handle multi-sentence generation by splitting it into atomic claims, but generating open-ended questions for each claim and resampling the LLM per claim multiplies the NLI inference cost by the number of claims. Furthermore, their approach is designed for multi-paragraph biographies rather than concise one- to two-sentence medical answers. Instead, we keep a single sampling pass ($M = 5$) and resolve multi-clause over-splitting directly at the clustering step. To address both limitations, we compute the full $M \times M$ NLI probability matrix ($20$ ordered pairs for $M=5$) using \texttt{cross-encoder/\allowbreak nli-\allowbreak deberta-\allowbreak v3-\allowbreak large} ($\text{max\_length} = 512$). Our \emph{Two-Pass All-Pairs Contradiction Veto} algorithm partitions the responses as follows:
+\citet{Farquhar2024} handle multi-sentence generation by splitting it into atomic claims. However, generating open-ended questions and resampling the LLM per claim multiplies the NLI inference cost. Instead, we keep a single sampling pass ($M = 5$) and resolve multi-clause over-splitting directly at the clustering step. To address both limitations, we compute the full $M \times M$ NLI probability matrix ($20$ ordered pairs for $M=5$) using \texttt{cross-encoder/\allowbreak nli-\allowbreak deberta-\allowbreak v3-\allowbreak large} ($\text{max\_length} = 512$). Our \emph{Two-Pass All-Pairs Contradiction Veto} algorithm partitions the responses as follows:
 
 \begin{enumerate}
 \item \textbf{Pass 1 (prioritised entailment with global veto):} The first pass computes the entailment value $e$ and the contradiction value $c$ of every unordered pair $\{s_i, s_j\}$. A pair enters the first merge wave if it meets all of these requirements:
@@ -283,27 +278,18 @@ This ensures that the strongest pairs are merged first. Two clusters $C_a$ and $
     \item \textbf{Pass 2 (neutral-cluster compatibility):} To prevent benign, non-contradictory multi-clause answers (which DeBERTa often scores as \emph{Neutral}) from wrongly increasing the entropy, the remaining cluster pairs are merged in ascending order of mean cross-cluster contradiction if and only if every cross-cluster pair satisfies $\max(c_{uv}, c_{vu}) < 0.05$ and the mean cross-cluster contradiction satisfies $\bar{c}(C_a, C_b) < 0.08$.
 \end{enumerate}
 
-\paragraph{Uncertainty estimators and evaluation protocol.}
-Given the resulting partition $\mathcal{C} = \{C_1, \dots, C_K\}$ (the maximum possible entropy is $\ln 5 \approx 1.61$ nats, reached when all five samples disagree), we compute both continuous semantic entropy ($\text{SE}_{\text{cont}}$) over summed cluster probabilities $P(C_k \mid x) = \sum_{s_i \in C_k} \hat{p}_i$ and discrete semantic entropy ($\text{SE}_{\text{disc}}$) over empirical cluster frequencies $\hat{P}(C_k) = |C_k| / M$:
+\paragraph{Uncertainty estimators and evaluation.}
+Following \citet{kuhn23} and \citet{Farquhar2024}, given a partition $\mathcal{C} = \{C_1, \dots, C_K\}$, we compute continuous semantic entropy ($\mathrm{SE}_{\mathrm{cont}}$) over summed cluster probabilities $P(C_k \mid x) = \sum_{s_i \in C_k} \hat{p}_i$ and discrete semantic entropy ($\mathrm{SE}_{\mathrm{disc}}$) over empirical frequencies $\hat{P}(C_k) = |C_k|/M$:
 \begin{equation}
-\begin{aligned}
-    \text{SE}_{\text{cont}}(x)
-      &= -\sum_{k=1}^{K} P(C_k \mid x)\ln P(C_k \mid x),\\[-2pt]
-    \text{SE}_{\text{disc}}(x)
-      &= -\sum_{k=1}^{K} \hat{P}(C_k)\ln \hat{P}(C_k).
-\end{aligned}
+\mathrm{SE}_{\mathrm{cont}}(x) = -\sum_{k=1}^{K} P(C_k \mid x)\ln P(C_k \mid x), \quad
 \end{equation}
-We benchmark these against two lexical baselines, length-normalised token entropy and unnormalised sequence entropy:
-\begin{equation*}
-\begin{aligned}
-H_{\text{norm}} &= -\frac{1}{M}\sum_{i=1}^{M}\bar{\ell}(s_i),\\
-H_{\text{unnorm}} &= -\frac{1}{M}\sum_{i=1}^{M}\sum_{k}
-  \log p(t_k\mid t_{<k},x).
-\end{aligned}
-\end{equation*}
-For comparison, we also evaluate three clustering baselines: Anchor-Only Non-Defeating SE, Strict Bidirectional Anchor SE, and Complete-Linkage All-Pairs SE.
+\begin{equation}
+\mathrm{SE}_{\mathrm{disc}}(x) = -\sum_{k=1}^{K} \hat{P}(C_k)\ln \hat{P}(C_k).
+\end{equation}
 
-The sampled response with the highest probability is graded with \texttt{nli-deberta-v3-large} against both MedHallu references, the \texttt{Ground Truth} ($g$) and the \texttt{Hallucinated Answer} ($h$). With the alignment scores $\text{score}_g = e_g - c_g$ and $\text{score}_h = e_h - c_h$, a response is labelled factually correct if $\text{score}_g \ge \text{score}_h - 0.05$ and $c_g < 0.50$. Detection quality is reported as AUROC and AURAC.
+During evaluation, we benchmark both methods against length-normalised token entropy and unnormalised sequence entropy \citep{kuhn23}. Both methods will also be compared against Strict Bidirectional Anchor SE \citep{kuhn23}, Anchor-Only Non-Defeating SE \citep{Farquhar2024}, and Complete-Linkage All-Pairs SE.
+
+The highest-probability response is graded with \texttt{nli-deberta-v3-large} against MedHallu's Ground Truth ($g$) and Hallucinated Answer ($h$). Using alignment scores $\mathrm{score}_g = e_g - c_g$ and $\mathrm{score}_h = e_h - c_h$, a response is labelled factually correct if $\mathrm{score}_g \ge \mathrm{score}_h - 0.05$ and $c_g < 0.50$. Detection performance is reported via AUROC and AURAC.
 
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:method-saplma}
