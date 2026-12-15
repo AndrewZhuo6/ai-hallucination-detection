@@ -204,40 +204,18 @@ The method has three stages. In question perturbation, Phi-3 rewrites $x_0$ into
   \right.
   \label{eq:sac3-c}
 \end{equation}
-The judge compares whole question--answer pairs because a rephrased question can turn a correct ``yes'' into a correct ``no''. The value 0.5 for an unreadable reply follows SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt}. Writing $s^{i}_{T_j}$ and $s^{i}_{V_j}$ for the $i$-th target and verifier samples on question $x_j$, the four component scores are
-\begin{equation}
-  \mathcal{Z}_{\mathrm{SC^2}} = \frac{1}{n_s}\sum_{i=1}^{n_s}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{T_0})\big),
-  \label{eq:sac3-sc2}
-\end{equation}
-\begin{equation}
-  \mathcal{Z}_{\mathrm{Q}} = \frac{1}{n_q k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_q}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{T_j})\big),
-  \label{eq:sac3-q}
-\end{equation}
-\begin{equation}
-  \mathcal{Z}_{\mathrm{M}} = \frac{1}{n_m}\sum_{i=1}^{n_m}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{V_0})\big),
-  \label{eq:sac3-m}
-\end{equation}
-\begin{equation}
-  \mathcal{Z}_{\mathrm{QM}} = \frac{1}{n_{qm} k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_{qm}}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{V_j})\big).
-  \label{eq:sac3-qm}
-\end{equation}
-$\mathcal{Z}_{\mathrm{SC^2}}$ is the self-check baseline, and $\mathcal{Z}_{\mathrm{Q}}$, $\mathcal{Z}_{\mathrm{M}}$ and $\mathcal{Z}_{\mathrm{QM}}$ are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. If no rewrite survives, we set $\mathcal{Z}_{\mathrm{Q}} = \mathcal{Z}_{\mathrm{SC^2}}$ and $\mathcal{Z}_{\mathrm{QM}} = \mathcal{Z}_{\mathrm{M}}$. \citet{zhang-etal-2023-sac3} combine the components as $\mathcal{Z}_{\mathrm{Q}} + \lambda(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})$; we divide this sum by $1 + 2\lambda$ so that the final score lies in $[0, 1]$:
+The judge compares whole question--answer pairs because a rephrased question can turn a correct ``yes'' into a correct ``no''. The value 0.5 for an unreadable reply follows SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt}. Averaging $\mathcal{C}$ over each group of samples gives four component scores (Appendix~\ref{sec:appendix-sac3-scores}): the self-check baseline $\mathcal{Z}_{\mathrm{SC^2}}$ from the target's samples on $x_0$, $\mathcal{Z}_{\mathrm{Q}}$ from its samples on the rewrites, $\mathcal{Z}_{\mathrm{M}}$ from the verifier's samples on $x_0$, and $\mathcal{Z}_{\mathrm{QM}}$ from the verifier's samples on the rewrites; the last three are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. \citet{zhang-etal-2023-sac3} combine the components as $\mathcal{Z}_{\mathrm{Q}} + \lambda(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})$; we divide this sum by $1 + 2\lambda$ so that the final score lies in $[0, 1]$:
 \begin{equation}
   \mathcal{Z}_{\mathrm{all}} = \frac{\mathcal{Z}_{\mathrm{Q}} + \lambda\,(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})}{1 + 2\lambda}.
   \label{eq:sac3-all}
 \end{equation}
-The division leaves the ranking of answers, and hence AUROC, unchanged, but it makes a fixed threshold meaningful. We use $\lambda = 1$ and flag an answer as hallucinated when $\mathcal{Z}_{\mathrm{all}} \ge 0.5$, a threshold fixed before any run. The judge prompt also asks for the probability $p$ that its guess is correct; we record it as a secondary soft verdict ($1 - p$ after Yes, $p$ after No), while the main score uses the hard mapping of Eq.~\ref{eq:sac3-c}, as in the original paper.
+The division leaves the ranking of answers, and hence AUROC, unchanged, but it makes a fixed threshold meaningful. We use $\lambda = 1$ and flag an answer as hallucinated when $\mathcal{Z}_{\mathrm{all}} \ge 0.5$, a threshold fixed before any run.
 
-We evaluate on the 250 MedHallu test questions of the team's split (68 easy, 80 medium and 102 hard; 500 answers, half hallucinated). The main metric is AUROC, the probability that a randomly chosen hallucinated answer receives a higher score than a randomly chosen correct one, with ties counted as one half. We also report AUPRC, and accuracy, precision, recall and F1 at the 0.5 threshold. Confidence intervals come from a paired bootstrap over questions: the 250 question IDs are resampled with replacement 2{,}000 times, both answers of a question stay together, and a difference between two versions counts as significant only if its 95\% interval excludes zero. Every model reply is cached, so all runs can be replayed exactly.
+We evaluate on the 250 MedHallu test questions of the team's split (68 easy, 80 medium and 102 hard; 500 answers, half hallucinated). Besides AUROC (Section~\ref{sec:setup}), with ties counted as one half, we report AUPRC, and accuracy, precision, recall and F1 at the 0.5 threshold. Confidence intervals come from a paired bootstrap over questions: the 250 question IDs are resampled with replacement 2{,}000 times, both answers of a question stay together, and a difference between two versions counts as significant only if its 95\% interval excludes zero. Every model reply is cached, so all runs can be replayed exactly.
 
-All tuning used a separate dev split of 100 questions drawn from the training set with the same difficulty mix (27 easy, 32 medium, 41 hard), and the test set was run only once per tuning round. Round~1 rescored a dev run in which both models judged every pair and drew ten samples on the original question, covering 72 settings: five or ten samples, Phi-3, Llama or both as judge, six ways of combining the components, and hard or soft verdicts. Round~2 varied the judge's prompt. Besides the paper's wording, we tested a claim wording, which asks whether two answers reach the same main conclusion, and a contradiction wording, which asks whether Answer~2 contradicts Answer~1. Each was used alone and averaged with the paper's wording,
-\begin{equation}
-  \bar{\mathcal{C}}(\mathcal{P}_0, \mathcal{P}) = \frac{1}{2}\big[\mathcal{C}_{\mathrm{paper}}(\mathcal{P}_0, \mathcal{P}) + \mathcal{C}_{\mathrm{other}}(\mathcal{P}_0, \mathcal{P})\big],
-  \label{eq:sac3-avg}
-\end{equation}
-at sampling temperatures 1.0 and 0.7. Phi-3 did not answer the contradiction prompt as worded: on dev, when it answered Yes, the paper's prompt had called the same pair equivalent in 83\% of cases. We therefore read its Yes as ``same'', which makes the contradiction prompt a second wording of the equivalence question.
+All tuning used a separate dev split of 100 questions drawn from the training set with the same difficulty mix, and the test set was run only once per tuning round. Round~1 tuned the scoring (sample count, judge model, combination of the components and type of verdict), and Round~2 tuned the wording of the judge's prompt. The final version averages the paper's wording with a second wording that asks whether one answer contradicts the other (Appendix~\ref{sec:appendix-sac3-tuning}).
 
-Our setup differs from \citet{zhang-etal-2023-sac3} in five ways. They used \texttt{gpt-3.5-turbo} as target and judge with Falcon-7B or Guanaco-33B as verifier, whereas all our models have 3 to 4 billion parameters and run in 4-bit form. We use $k = 4$ rewrites instead of 10, following their observation that two to four already perform reasonably well, and five samples on the original question. We check MedHallu reference answers rather than the target's own answers. Our samplers see the knowledge passage. Finally, we normalise the combined score (Eq.~\ref{eq:sac3-all}).
+Our setup also differs from \citet{zhang-etal-2023-sac3} in five ways (Appendix~\ref{sec:appendix-sac3-differences}), most importantly in that all our models have only 3 to 4 billion parameters and run in 4-bit form.
 
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:method-semantic-entropy}
@@ -486,7 +464,7 @@ Overall, FActScore reaches an AUROC of 0.767 on the 500 MedHallu test answers an
 
 With the paper's settings, SAC$^3$-all reaches an AUROC of 0.687 and an accuracy of 64.8\% (Table~\ref{tab:sac3-main}). This equals the self-check baseline SC$^2$ (0.687; paired difference interval $[-0.028, +0.027]$), so the cross-checks add nothing on average. The components differ sharply. The verifier on the original question (SAC$^3$-M, 0.693) is the strongest, while the two components built on rewritten questions are the weakest: SAC$^3$-QM reaches 0.656 and SAC$^3$-Q 0.639, significantly below SC$^2$ (difference $-0.048$, CI $[-0.080, -0.015]$). The question-level check, the main contribution of \citet{zhang-etal-2023-sac3}, thus lowers detection quality on MedHallu. At the 0.5 threshold the detector is conservative: it flags 140 of the 250 hallucinated answers and 66 of the 250 correct ones (precision 0.680, recall 0.560).
 
-All versions are weakest on hard answers: SAC$^3$-all falls from 0.742 on easy and 0.737 on medium answers to 0.606 on hard ones, consistent with the finding of \citet{pandit-etal-2025-medhallu} that hard hallucinations are semantically closer to the ground truth. The verifier holds up best on this tier (SAC$^3$-M 0.630 against 0.592 for SC$^2$), which is the case SAC$^3$ was designed for: errors that the target model's own samples do not expose. By hallucination type, the dominant category, misinterpretation of the question (382 of 500 answers), is harder to detect (0.677) than incomplete information (94 answers, 0.727).
+All versions are weakest on hard answers: SAC$^3$-all falls from 0.742 on easy and 0.737 on medium answers to 0.606 on hard ones, consistent with the finding of \citet{pandit-etal-2025-medhallu} that hard hallucinations are semantically closer to the ground truth. The verifier holds up best on this tier (SAC$^3$-M 0.630 against 0.592 for SC$^2$), which is the case SAC$^3$ was designed for: errors that the target model's own samples do not expose.
 
 \begin{figure}[t]
   \centering
@@ -497,28 +475,11 @@ All versions are weakest on hard answers: SAC$^3$-all falls from 0.742 on easy a
 
 Figure~\ref{fig:sac3-judge} shows why rewrites hurt. On the original question the judge calls 62\% of the pairs with a correct answer ``the same'' and 34\% of those with a hallucinated answer, a gap of 28 points. On rewritten questions both rates rise, to 75\% and 53\%, and the gap shrinks to 22 points: the judge becomes more lenient when the question in the sampled pair differs from the original, and the extra leniency favours hallucinated answers (+19 points) more than correct ones (+12 points). The setting also leaves the question-level check little to find. \citet{zhang-etal-2023-sac3} designed it for a target that is consistently wrong on one phrasing of a question, but the answers we test are MedHallu reference answers that Phi-3 did not write, and every sampler reads the same evidence passage however the question is phrased.
 
-The modest level of all scores is, in large part, a consequence of model capacity. In SAC$^3$ the target model also rewrites the questions and, in our setup, judges every pair, so the limits of a 3.8B-parameter model enter at all three stages; its developers note that it lacks the capacity to store much factual knowledge \citep{abdin-etal-2024-phi3}. The judge role is the most demanding. SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt} found that less capable models such as LLaMA failed at prompt-based consistency checking, LM vs LM \citep{cohen-etal-2023-lm} observed the required examiner skills mostly above 10B parameters, and studies of LLM judges list limited reasoning ability among their main weaknesses \citep{zheng-etal-2023-judging}. Our results show the same pattern. Llama~3.2~3B could not act as a judge: on dev it called 89\% of the pairs with a correct answer ``different'', its ``same'' rates for correct and hallucinated answers differed by only 2 points (20 for Phi-3), and every setting using it alone stayed between 0.45 and 0.53 AUROC. Phi-3 does better but still rejects many correct answers: on test, about 39\% of its self-check verdicts for a correct answer are ``different''. Its verdicts also follow the first word of the sample more than its medical content. When a sample begins with ``Yes'', the judge accepts 60\% of the pairs with a hallucinated answer; when it begins with ``Maybe'', which happens in 417 of 2{,}898 samples, the ``same'' rates for correct and hallucinated answers are almost equal (40\% and 39\%). A small judge therefore tends to match the stated conclusion, so hallucinations that keep the conclusion but change the reasoning pass the check. The stated probabilities did not help either: soft verdicts beat hard ones in only 2 of 36 paired dev settings, consistent with the finding that calibration improves with model size \citep{kadavath-etal-2022-language}.
+The modest level of all scores is, in large part, a consequence of model capacity. In SAC$^3$ the target model also rewrites the questions and, in our setup, judges every pair, so the limits of a 3.8B-parameter model enter at all three stages; its developers note that it lacks the capacity to store much factual knowledge \citep{abdin-etal-2024-phi3}. The judge role is the most demanding. SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt} found that less capable models such as LLaMA failed at prompt-based consistency checking, LM vs LM \citep{cohen-etal-2023-lm} observed the required examiner skills mostly above 10B parameters, and studies of LLM judges list limited reasoning ability among their main weaknesses \citep{zheng-etal-2023-judging}. Our judges show the same pattern (Appendix~\ref{sec:appendix-sac3-judge}). Llama~3.2~3B could not act as a judge at all, and Phi-3 still calls about 39\% of its self-check samples for a correct answer ``different''. Its verdicts also follow the first word of a sample more than its medical content, so a small judge tends to match the stated conclusion, and hallucinations that keep the conclusion but change the reasoning pass the check.
 
-The comparison with the original paper points the same way. With \texttt{gpt-3.5-turbo}, \citet{zhang-etal-2023-sac3} report self-check AUROCs of 0.705 and 0.742 on open-domain QA, close to our 0.687, and SAC$^3$-all AUROCs between 0.771 and 0.870 once the cross-checks are added; in their experiments the 33B verifier also beat the 7B one (0.880 against 0.830 for SAC$^3$-QM on HotpotQA). The cross-checks are therefore where model size matters most, and with 3 to 4B models they do not deliver their benefit. MedHallu is also difficult in itself: its authors report that even state-of-the-art LLMs, including GPT-4o, struggle, with the best model reaching an F1 of only 0.625 on hard hallucinations \citep{pandit-etal-2025-medhallu}.
+The comparison with the original paper points the same way. With \texttt{gpt-3.5-turbo}, \citet{zhang-etal-2023-sac3} report self-check AUROCs of 0.705 and 0.742 on open-domain QA, close to our 0.687, and SAC$^3$-all AUROCs between 0.771 and 0.870 once the cross-checks are added; a larger verifier also helped them (Appendix~\ref{sec:appendix-sac3-original}). The cross-checks are therefore where model size matters most, and with 3 to 4B models they do not deliver their benefit. MedHallu is also difficult in itself: its authors report that even state-of-the-art LLMs, including GPT-4o, struggle, with the best model reaching an F1 of only 0.625 on hard hallucinations \citep{pandit-etal-2025-medhallu}.
 
-\begin{table}[t]
-  \centering
-  \small
-  \setlength{\tabcolsep}{3pt}
-  \begin{tabular}{lcccc}
-    \hline
-    \textbf{Version}          & \textbf{Dev} & \textbf{Test} & \textbf{$\Delta$ (95\% CI)}      & \textbf{Calls} \\
-    \hline
-    Replication               & 0.655        & 0.687         & --                               & 37.3 \\
-    Round 1                   & 0.656        & 0.692         & $+0.005$ {\scriptsize [$+0.001$, $+0.008$]} & 37.3 \\
-    Round 2                   & 0.686        & 0.699         & $+0.012$ {\scriptsize [$-0.005$, $+0.029$]} & 60.5 \\
-    \hline
-  \end{tabular}
-  \caption{\label{tab:sac3-tuning}
-    Tuning path. Round 1: verifier weight $\lambda = 2$; Round 2: two judge wordings averaged. Each setting was chosen on the 100 dev questions and then run once on the 250 test questions. $\Delta$: test AUROC gain over the replication, with its 95\% paired-bootstrap interval. Calls: LLM calls per answer.}
-\end{table}
-
-Tuning on the dev split gave small gains (Table~\ref{tab:sac3-tuning}). In round~1, Phi-3 was the best judge in all 24 combinations of sample count, scoring and verdict type, and averaging its verdicts with Llama's always lowered AUROC. Raising the verifier weight to $\lambda = 2$ gave the best setting and a small but significant test gain ($+0.005$), in line with the observation of \citet{zhang-etal-2023-sac3} that a larger weight helps when the verifier outperforms the target, as SAC$^3$-M does here. Ten samples instead of five raised SC$^2$ on dev from 0.615 to 0.629, as SelfCheckGPT would predict, but left SAC$^3$-all unchanged. In round~2, averaging the paper's wording with the contradiction wording gave the best dev AUROC (0.686 against 0.655 for the paper's wording alone), while sampling at temperature 0.7 made almost no difference. On test, this final version reaches an AUROC of 0.699 (CI 0.659 to 0.739) and the highest AUPRC (0.721 against 0.677), but its gain over the replication is not significant. The gain needs both wordings, since the contradiction wording alone reaches only 0.672. Averaging two verdicts per pair mainly makes the score finer: the number of questions whose two answers tie falls from 33 to 12. It also costs 60.5 LLM calls and 21.6\,s per answer instead of 37.3 calls and 16.4\,s, 62\% more calls for $+0.012$ AUROC.
+Tuning on the dev split gave only small gains (Appendix~\ref{sec:appendix-sac3-tuning}). Raising the verifier weight to $\lambda = 2$ in round~1 gave a small but significant test gain ($+0.005$). The final version from round~2, which averages two judge wordings, reaches an AUROC of 0.699 (CI 0.659 to 0.739) and the highest AUPRC (0.721 against 0.677), but its gain over the replication ($+0.012$) is not significant. It also costs 60.5 LLM calls and 21.6\,s per answer instead of 37.3 calls and 16.4\,s, 62\% more calls.
 
 \subsection{Grey-Box Detection: Semantic Entropy}
 \label{sec:results-semantic-entropy}
@@ -682,47 +643,11 @@ Overall, while ITI avoids immediate collapse within a narrow micro-intervention 
 
 The majority vote reaches an accuracy of 67.4\%, higher than any of its three voters (Table~\ref{tab:vote-main}). The gain over SAC$^3$ is 3.6 percentage points and significant (95\% interval $+0.6$ to $+6.6$). The gain over FActScore, 3.0 points, is not significant ($-1.0$ to $+7.0$), and the gain over SAPLMA is 14.2 points ($+10.4$ to $+18.4$). The vote also balances the two kinds of error better than either strong detector. FActScore flags 390 of the 500 answers, including 159 of the 250 correct ones, which gives it the highest recall (92.4\%) but the lowest precision of the three. SAC$^3$ is more cautious and misses 99 of the 250 hallucinated answers. The vote flags 247 answers, 167 of them hallucinated, so its precision and recall are both close to 67\%. It also classifies both answers of a question correctly more often than any single detector: on 111 of the 250 questions, against 91 for SAC$^3$, 79 for FActScore and 43 for SAPLMA.
 
-The gain comes from the fact that SAC$^3$ and FActScore make different mistakes. Their decisions agree on only 57.0\% of the answers. FActScore checks every atomic fact against the knowledge passage, and only 43.1\% of the facts in correct answers pass both of its checks, so it flags most answers of either kind. SAPLMA, in contrast, flags only 102 answers. On the 398 answers it leaves unflagged, the vote therefore flags an answer only when SAC$^3$ and FActScore both flag it. Requiring both of them to flag an answer, without SAPLMA, gives an accuracy of 67.2\%, so SAPLMA changes the overall result by one answer, net. Its role is limited to the 215 answers on which SAC$^3$ and FActScore disagree. There it casts the deciding vote and is right on 124 (57.7\%), while SAC$^3$ alone would have been right on 106 and FActScore on 109. SAPLMA's AUROC of 0.399 is below chance, yet it does not harm the vote, because its few flags fall slightly more often on hallucinated answers (59 of 102) and it otherwise votes on the cautious side.
+The gain comes from the fact that SAC$^3$ and FActScore make different mistakes: their decisions agree on only 57.0\% of the answers. FActScore checks every atomic fact against the knowledge passage, and only 43.1\% of the facts in correct answers pass both of its checks, so it flags most answers of either kind, while SAC$^3$ is more cautious. SAPLMA flags only 102 answers, so on most answers the vote reduces to requiring both SAC$^3$ and FActScore to flag an answer. That rule alone gives an accuracy of 67.2\%, so SAPLMA changes the overall result by one answer, net, and despite its AUROC of 0.399 it does not harm the vote (Appendix~\ref{sec:appendix-vote-saplma}).
 
-\begin{table}[t]
-  \centering
-  \small
-  \begin{tabular}{ccccc}
-    \hline
-    \textbf{Flags} & \textbf{Correct} & \textbf{Halluc.} & \textbf{Vote} & \textbf{Acc.} \\
-    \hline
-    0 & 57  & 12  & correct      & 82.6 \\
-    1 & 113 & 71  & correct      & 61.4 \\
-    2 & 69  & 131 & hallucinated & 65.5 \\
-    3 & 11  & 36  & hallucinated & 76.6 \\
-    \hline
-  \end{tabular}
-  \caption{\label{tab:vote-flags}
-    Number of detectors that flag an answer, for the 250 correct and 250 hallucinated answers, the resulting vote, and its accuracy (\%) in each group.}
-\end{table}
+The vote is most reliable when the detectors agree. On the 116 answers (23.2\%) on which all three agree, it is right on 80.2\%, against 63.5\% on the 384 answers decided two to one (Appendix~\ref{sec:appendix-vote-agreement}). By difficulty, the vote is the most accurate method on easy and medium questions, and on hard questions it equals FActScore (60.3\%); it is also the most accurate method on the two large hallucination types (Appendix~\ref{sec:appendix-vote-breakdown}).
 
-How much the three detectors agree also shows how far a vote can be trusted (Table~\ref{tab:vote-flags}). All three agree on 116 answers (23.2\%), and the vote is right on 80.2\% of them. On the other 384 answers the vote is decided two to one, and its accuracy drops to 63.5\%. The least reliable group is the 184 answers flagged by exactly one detector: the vote calls all of them correct, but 71 of them are hallucinated. SAPLMA and FActScore agree least, on only 36.4\% of the answers.
-
-\begin{table}[t]
-  \centering
-  \small
-  \begin{tabular}{lccc}
-    \hline
-    \textbf{Detector} & \textbf{Easy} & \textbf{Medium} & \textbf{Hard} \\
-    \hline
-    FActScore     & 66.9 & 67.5 & 60.3 \\
-    SAC$^3$       & 66.9 & 70.0 & 56.9 \\
-    SAPLMA        & 61.0 & 53.7 & 47.5 \\
-    Majority vote & 70.6 & 73.8 & 60.3 \\
-    \hline
-  \end{tabular}
-  \caption{\label{tab:vote-difficulty}
-    Accuracy (\%) by MedHallu difficulty (136 easy, 160 medium and 204 hard answers).}
-\end{table}
-
-By difficulty (Table~\ref{tab:vote-difficulty}), the vote is the most accurate method on easy and medium questions. Hard questions remain the weakest point: there the vote equals FActScore (60.3\%) and stays above SAC$^3$ (56.9\%), while SAPLMA falls below chance (47.5\%). By hallucination type, the vote is also the most accurate method on the two large categories, misinterpretation of the question (191 questions; 66.8\% against 65.4\% for FActScore) and incomplete information (47 questions; 72.3\% against 70.2\% for SAC$^3$). The remaining categories have 11 questions or fewer, too few to compare.
-
-As a ranking signal, the vote is weaker than FActScore alone. Its AUROC of 0.704 lies between SAC$^3$ (0.699) and FActScore (0.767), and its AUPRC of 0.645 is below both of them (0.721 and 0.737). The flag count takes only four values, so it orders answers much more coarsely than the continuous scores it is built from. Majority voting is therefore the best choice when a fixed yes-or-no decision is needed, while FActScore's own score is the better choice when answers have to be ranked. Almost all of the vote's gain comes from two of the four access levels, external verification and black-box consistency checking. The white-box probe adds almost nothing, and semantic entropy cannot take part. The thresholds were fixed in advance and not tuned for the vote. Thresholds chosen on a dev split might give a stronger vote, especially for FActScore, whose correct answers reach a mean FActScore of only 0.478.
+As a ranking signal, the vote is weaker than FActScore alone (AUROC 0.704 against 0.767), because the flag count takes only four values (Appendix~\ref{sec:appendix-vote-ranking}). The thresholds were fixed in advance and not tuned for the vote, so thresholds chosen on a dev split might give a stronger vote.
 
 \section{Discussion}
 \label{sec:discussion}
@@ -867,6 +792,80 @@ Answer 1: \{a1\}\\[0.6ex]
 Question 2: \{q2\}\\
 Answer 2: \{a2\}
 \end{quote}
+
+\section{SAC\texorpdfstring{$^3$}{3} Details}
+\label{sec:appendix-sac3}
+
+\subsection{Component Scores}
+\label{sec:appendix-sac3-scores}
+
+Writing $s^{i}_{T_j}$ and $s^{i}_{V_j}$ for the $i$-th target and verifier samples on question $x_j$, the four component scores are
+\begin{equation}
+  \mathcal{Z}_{\mathrm{SC^2}} = \frac{1}{n_s}\sum_{i=1}^{n_s}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{T_0})\big),
+  \label{eq:sac3-sc2}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{Q}} = \frac{1}{n_q k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_q}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{T_j})\big),
+  \label{eq:sac3-q}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{M}} = \frac{1}{n_m}\sum_{i=1}^{n_m}\mathcal{C}\big(\mathcal{P}_0,(x_0, s^{i}_{V_0})\big),
+  \label{eq:sac3-m}
+\end{equation}
+\begin{equation}
+  \mathcal{Z}_{\mathrm{QM}} = \frac{1}{n_{qm} k'}\sum_{j=1}^{k'}\sum_{i=1}^{n_{qm}}\mathcal{C}\big(\mathcal{P}_0,(x_j, s^{i}_{V_j})\big).
+  \label{eq:sac3-qm}
+\end{equation}
+$\mathcal{Z}_{\mathrm{SC^2}}$ is the self-check baseline, and $\mathcal{Z}_{\mathrm{Q}}$, $\mathcal{Z}_{\mathrm{M}}$ and $\mathcal{Z}_{\mathrm{QM}}$ are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. If no rewrite survives, we set $\mathcal{Z}_{\mathrm{Q}} = \mathcal{Z}_{\mathrm{SC^2}}$ and $\mathcal{Z}_{\mathrm{QM}} = \mathcal{Z}_{\mathrm{M}}$. The judge prompt also asks for the probability $p$ that its guess is correct; we record it as a secondary soft verdict ($1 - p$ after Yes, $p$ after No), while the main score uses the hard mapping of Eq.~\ref{eq:sac3-c}, as in the original paper.
+
+\subsection{Differences from the Original Setup}
+\label{sec:appendix-sac3-differences}
+
+Our setup differs from \citet{zhang-etal-2023-sac3} in five ways. They used \texttt{gpt-3.5-turbo} as target and judge with Falcon-7B or Guanaco-33B as verifier, whereas all our models have 3 to 4 billion parameters and run in 4-bit form. We use $k = 4$ rewrites instead of 10, following their observation that two to four already perform reasonably well, and five samples on the original question. We check MedHallu reference answers rather than the target's own answers. Our samplers see the knowledge passage. Finally, we normalise the combined score (Eq.~\ref{eq:sac3-all}).
+
+\subsection{Tuning}
+\label{sec:appendix-sac3-tuning}
+
+All tuning used a separate dev split of 100 questions drawn from the training set with the same difficulty mix (27 easy, 32 medium, 41 hard), and the test set was run only once per tuning round. Round~1 rescored a dev run in which both models judged every pair and drew ten samples on the original question, covering 72 settings: five or ten samples, Phi-3, Llama or both as judge, six ways of combining the components, and hard or soft verdicts. Round~2 varied the judge's prompt. Besides the paper's wording, we tested a claim wording, which asks whether two answers reach the same main conclusion, and a contradiction wording, which asks whether Answer~2 contradicts Answer~1. Each was used alone and averaged with the paper's wording,
+\begin{equation}
+  \bar{\mathcal{C}}(\mathcal{P}_0, \mathcal{P}) = \frac{1}{2}\big[\mathcal{C}_{\mathrm{paper}}(\mathcal{P}_0, \mathcal{P}) + \mathcal{C}_{\mathrm{other}}(\mathcal{P}_0, \mathcal{P})\big],
+  \label{eq:sac3-avg}
+\end{equation}
+at sampling temperatures 1.0 and 0.7. Phi-3 did not answer the contradiction prompt as worded: on dev, when it answered Yes, the paper's prompt had called the same pair equivalent in 83\% of cases. We therefore read its Yes as ``same'', which makes the contradiction prompt a second wording of the equivalence question.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lcccc}
+    \hline
+    \textbf{Version}          & \textbf{Dev} & \textbf{Test} & \textbf{$\Delta$ (95\% CI)}      & \textbf{Calls} \\
+    \hline
+    Replication               & 0.655        & 0.687         & --                               & 37.3 \\
+    Round 1                   & 0.656        & 0.692         & $+0.005$ {\scriptsize [$+0.001$, $+0.008$]} & 37.3 \\
+    Round 2                   & 0.686        & 0.699         & $+0.012$ {\scriptsize [$-0.005$, $+0.029$]} & 60.5 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:sac3-tuning}
+    Tuning path. Round 1: verifier weight $\lambda = 2$; Round 2: two judge wordings averaged. Each setting was chosen on the 100 dev questions and then run once on the 250 test questions. $\Delta$: test AUROC gain over the replication, with its 95\% paired-bootstrap interval. Calls: LLM calls per answer.}
+\end{table}
+
+Tuning on the dev split gave small gains (Table~\ref{tab:sac3-tuning}). In round~1, Phi-3 was the best judge in all 24 combinations of sample count, scoring and verdict type, and averaging its verdicts with Llama's always lowered AUROC. Raising the verifier weight to $\lambda = 2$ gave the best setting and a small but significant test gain ($+0.005$), in line with the observation of \citet{zhang-etal-2023-sac3} that a larger weight helps when the verifier outperforms the target, as SAC$^3$-M does here. Ten samples instead of five raised SC$^2$ on dev from 0.615 to 0.629, as SelfCheckGPT would predict, but left SAC$^3$-all unchanged. In round~2, averaging the paper's wording with the contradiction wording gave the best dev AUROC (0.686 against 0.655 for the paper's wording alone), while sampling at temperature 0.7 made almost no difference. On test, this final version reaches an AUROC of 0.699 (CI 0.659 to 0.739) and the highest AUPRC (0.721 against 0.677), but its gain over the replication is not significant. The gain needs both wordings, since the contradiction wording alone reaches only 0.672. Averaging two verdicts per pair mainly makes the score finer: the number of questions whose two answers tie falls from 33 to 12. It also costs 60.5 LLM calls and 21.6\,s per answer instead of 37.3 calls and 16.4\,s, 62\% more calls for $+0.012$ AUROC.
+
+\subsection{Judge Analysis}
+\label{sec:appendix-sac3-judge}
+
+Llama~3.2~3B could not act as a judge: on dev it called 89\% of the pairs with a correct answer ``different'', its ``same'' rates for correct and hallucinated answers differed by only 2 points (20 for Phi-3), and every setting using it alone stayed between 0.45 and 0.53 AUROC. Phi-3 does better but still rejects many correct answers: on test, about 39\% of its self-check verdicts for a correct answer are ``different''. Its verdicts also follow the first word of the sample more than its medical content. When a sample begins with ``Yes'', the judge accepts 60\% of the pairs with a hallucinated answer; when it begins with ``Maybe'', which happens in 417 of 2{,}898 samples, the ``same'' rates for correct and hallucinated answers are almost equal (40\% and 39\%). A small judge therefore tends to match the stated conclusion, so hallucinations that keep the conclusion but change the reasoning pass the check. The stated probabilities did not help either: soft verdicts beat hard ones in only 2 of 36 paired dev settings, consistent with the finding that calibration improves with model size \citep{kadavath-etal-2022-language}.
+
+\subsection{Comparison with the Original Results}
+\label{sec:appendix-sac3-original}
+
+The comparison with the original paper points the same way. With \texttt{gpt-3.5-turbo}, \citet{zhang-etal-2023-sac3} report self-check AUROCs of 0.705 and 0.742 on open-domain QA, close to our 0.687, and SAC$^3$-all AUROCs between 0.771 and 0.870 once the cross-checks are added; in their experiments the 33B verifier also beat the 7B one (0.880 against 0.830 for SAC$^3$-QM on HotpotQA). The cross-checks are therefore where model size matters most, and with 3 to 4B models they do not deliver their benefit. MedHallu is also difficult in itself: its authors report that even state-of-the-art LLMs, including GPT-4o, struggle, with the best model reaching an F1 of only 0.625 on hard hallucinations \citep{pandit-etal-2025-medhallu}.
+
+\subsection{Results by Hallucination Type}
+\label{sec:appendix-sac3-types}
+
+By hallucination type, the dominant category, misinterpretation of the question (382 of 500 answers), is harder to detect (0.677) than incomplete information (94 answers, 0.727).
 
 \section{Semantic Entropy Implementation Details and Extended Results}
 \label{app:details}
@@ -1062,5 +1061,62 @@ Table~\ref{tab:saplma-layers} gives the leave-one-topic-out accuracy of the prob
     SAPLMA accuracy (\%) on the held-out topic, trained on the other five topics, at a threshold of 0.5. Columns: layer of Phi-3 (of 32).}
 \end{table}
 
+
+\section{Majority Vote Details}
+\label{sec:appendix-vote}
+
+\subsection{Role of SAPLMA}
+\label{sec:appendix-vote-saplma}
+
+The gain comes from the fact that SAC$^3$ and FActScore make different mistakes. Their decisions agree on only 57.0\% of the answers. FActScore checks every atomic fact against the knowledge passage, and only 43.1\% of the facts in correct answers pass both of its checks, so it flags most answers of either kind. SAPLMA, in contrast, flags only 102 answers. On the 398 answers it leaves unflagged, the vote therefore flags an answer only when SAC$^3$ and FActScore both flag it. Requiring both of them to flag an answer, without SAPLMA, gives an accuracy of 67.2\%, so SAPLMA changes the overall result by one answer, net. Its role is limited to the 215 answers on which SAC$^3$ and FActScore disagree. There it casts the deciding vote and is right on 124 (57.7\%), while SAC$^3$ alone would have been right on 106 and FActScore on 109. SAPLMA's AUROC of 0.399 is below chance, yet it does not harm the vote, because its few flags fall slightly more often on hallucinated answers (59 of 102) and it otherwise votes on the cautious side.
+
+\subsection{Agreement Between the Detectors}
+\label{sec:appendix-vote-agreement}
+
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{ccccc}
+    \hline
+    \textbf{Flags} & \textbf{Correct} & \textbf{Halluc.} & \textbf{Vote} & \textbf{Acc.} \\
+    \hline
+    0 & 57  & 12  & correct      & 82.6 \\
+    1 & 113 & 71  & correct      & 61.4 \\
+    2 & 69  & 131 & hallucinated & 65.5 \\
+    3 & 11  & 36  & hallucinated & 76.6 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:vote-flags}
+    Number of detectors that flag an answer, for the 250 correct and 250 hallucinated answers, the resulting vote, and its accuracy (\%) in each group.}
+\end{table}
+
+How much the three detectors agree also shows how far a vote can be trusted (Table~\ref{tab:vote-flags}). All three agree on 116 answers (23.2\%), and the vote is right on 80.2\% of them. On the other 384 answers the vote is decided two to one, and its accuracy drops to 63.5\%. The least reliable group is the 184 answers flagged by exactly one detector: the vote calls all of them correct, but 71 of them are hallucinated. SAPLMA and FActScore agree least, on only 36.4\% of the answers.
+
+\subsection{Results by Difficulty and Hallucination Type}
+\label{sec:appendix-vote-breakdown}
+
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{lccc}
+    \hline
+    \textbf{Detector} & \textbf{Easy} & \textbf{Medium} & \textbf{Hard} \\
+    \hline
+    FActScore     & 66.9 & 67.5 & 60.3 \\
+    SAC$^3$       & 66.9 & 70.0 & 56.9 \\
+    SAPLMA        & 61.0 & 53.7 & 47.5 \\
+    Majority vote & 70.6 & 73.8 & 60.3 \\
+    \hline
+  \end{tabular}
+  \caption{\label{tab:vote-difficulty}
+    Accuracy (\%) by MedHallu difficulty (136 easy, 160 medium and 204 hard answers).}
+\end{table}
+
+By difficulty (Table~\ref{tab:vote-difficulty}), the vote is the most accurate method on easy and medium questions. Hard questions remain the weakest point: there the vote equals FActScore (60.3\%) and stays above SAC$^3$ (56.9\%), while SAPLMA falls below chance (47.5\%). By hallucination type, the vote is also the most accurate method on the two large categories, misinterpretation of the question (191 questions; 66.8\% against 65.4\% for FActScore) and incomplete information (47 questions; 72.3\% against 70.2\% for SAC$^3$). The remaining categories have 11 questions or fewer, too few to compare.
+
+\subsection{Ranking Quality}
+\label{sec:appendix-vote-ranking}
+
+As a ranking signal, the vote is weaker than FActScore alone. Its AUROC of 0.704 lies between SAC$^3$ (0.699) and FActScore (0.767), and its AUPRC of 0.645 is below both of them (0.721 and 0.737). The flag count takes only four values, so it orders answers much more coarsely than the continuous scores it is built from. Majority voting is therefore the best choice when a fixed yes-or-no decision is needed, while FActScore's own score is the better choice when answers have to be ranked. Almost all of the vote's gain comes from two of the four access levels, external verification and black-box consistency checking. The white-box probe adds almost nothing, and semantic entropy cannot take part. The thresholds were fixed in advance and not tuned for the vote. Thresholds chosen on a dev split might give a stronger vote, especially for FActScore, whose correct answers reach a mean FActScore of only 0.478.
 
 \end{document}
