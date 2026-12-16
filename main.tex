@@ -184,7 +184,7 @@ be recomputed without running a model again.
 
 \paragraph{Evaluation protocol.}
 The main metric is AUROC, with ties counted as one-half. We also report AUPRC and the pairwise accuracy, the share of questions in which the ground-truth answer has a higher FActScore than the hallucinated answer, with ties counted as one-half. Additionally, we 
-give accuracy, precision, recall, and F1 at a threshold of 0.5 on the detection score. This threshold was set for the demonstration and not tuned on a development split, so these four numbers are only descriptive. The scores are saved with the same question IDs 
+give accuracy, precision, recall, and F1 at a threshold of 0.5 on the detection score. This threshold was set for the demonstration and not tuned on a dev split, so these four numbers are only descriptive. The scores are saved with the same question IDs 
 and columns as the other detectors, so that the majority voting-based system can use them directly.
 
 \subsection{Black-Box Detection: SAC\texorpdfstring{$^3$}{3}}
@@ -192,6 +192,7 @@ and columns as the other detectors, so that the majority voting-based system can
 
 SAC$^3$ \citep{zhang-etal-2023-sac3} needs only the text a model produces. It checks whether an answer $s_0$ to a question $x_0$ agrees with three kinds of samples: samples from the same model on the same question (self-check), samples from the same model on rephrased questions (question level), and samples from a second model (model level). We implemented the method in Python. The target model is \texttt{Phi-3-mini-4k-instruct}, a 3.8B-parameter model \citep{abdin-etal-2024-phi3} used throughout this paper, and the verifier is Llama~3.2~3B, chosen because it comes from a different model family. Both run locally through Ollama in 4-bit quantised form (\texttt{q4\_K\_M}). The answer under test is one of the two MedHallu reference answers of a question, the ground-truth answer (label 0) or the hallucinated answer (label 1), so each question yields two scored answers.
 
+\paragraph{Perturbation, sampling and checking.}
 The method has three stages. In question perturbation, Phi-3 rewrites $x_0$ into $k = 4$ semantically equivalent questions at temperature 0 and keeps only the rewrites it judges equivalent to $x_0$; this leaves $k' \le k$ rewrites $x_1, \dots, x_{k'}$. In sampling, the target $T$ and the verifier $V$ answer $x_0$ $n_s = n_m = 5$ times each and every kept rewrite $n_q = n_{qm} = 2$ times each, at temperature 1.0 and with random seed $42 + i$ for sample $i$. The answer prompt contains the MedHallu knowledge passage and asks for a one- or two-sentence answer that starts with yes, no or maybe when the question allows it. In consistency checking, Phi-3 acts as the judge. With $\mathcal{P}_0 = (x_0, s_0)$ the pair under test, it decides at temperature 0 whether a sampled pair $\mathcal{P}$ is semantically equivalent to $\mathcal{P}_0$, using the prompt of \citet{zhang-etal-2023-sac3}:
 \begin{equation}
   \mathcal{C}(\mathcal{P}_0, \mathcal{P}) =
@@ -204,15 +205,20 @@ The method has three stages. In question perturbation, Phi-3 rewrites $x_0$ into
   \right.
   \label{eq:sac3-c}
 \end{equation}
-The judge compares whole question--answer pairs because a rephrased question can turn a correct ``yes'' into a correct ``no''. The value 0.5 for an unreadable reply follows SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt}. Averaging $\mathcal{C}$ over each group of samples gives four component scores (Appendix~\ref{sec:appendix-sac3-scores}): the self-check baseline $\mathcal{Z}_{\mathrm{SC^2}}$ from the target's samples on $x_0$, $\mathcal{Z}_{\mathrm{Q}}$ from its samples on the rewrites, $\mathcal{Z}_{\mathrm{M}}$ from the verifier's samples on $x_0$, and $\mathcal{Z}_{\mathrm{QM}}$ from the verifier's samples on the rewrites; the last three are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. \citet{zhang-etal-2023-sac3} combine the components as $\mathcal{Z}_{\mathrm{Q}} + \lambda(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})$; we divide this sum by $1 + 2\lambda$ so that the final score lies in $[0, 1]$:
+The judge compares whole question--answer pairs because a rephrased question can turn a correct ``yes'' into a correct ``no''. The value 0.5 for an unreadable reply follows SelfCheckGPT \citep{manakul-etal-2023-selfcheckgpt}.
+
+\paragraph{Scoring.}
+Averaging $\mathcal{C}$ over each group of samples gives four component scores (Appendix~\ref{sec:appendix-sac3-scores}): the self-check baseline $\mathcal{Z}_{\mathrm{SC^2}}$ from the target's samples on $x_0$, $\mathcal{Z}_{\mathrm{Q}}$ from its samples on the rewrites, $\mathcal{Z}_{\mathrm{M}}$ from the verifier's samples on $x_0$, and $\mathcal{Z}_{\mathrm{QM}}$ from the verifier's samples on the rewrites; the last three are the scores SAC$^3$-Q, SAC$^3$-M and SAC$^3$-QM. \citet{zhang-etal-2023-sac3} combine the components as $\mathcal{Z}_{\mathrm{Q}} + \lambda(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})$; we divide this sum by $1 + 2\lambda$ so that the final score lies in $[0, 1]$:
 \begin{equation}
   \mathcal{Z}_{\mathrm{all}} = \frac{\mathcal{Z}_{\mathrm{Q}} + \lambda\,(\mathcal{Z}_{\mathrm{M}} + \mathcal{Z}_{\mathrm{QM}})}{1 + 2\lambda}.
   \label{eq:sac3-all}
 \end{equation}
 The division leaves the ranking of answers, and hence AUROC, unchanged, but it makes a fixed threshold meaningful. We use $\lambda = 1$ and flag an answer as hallucinated when $\mathcal{Z}_{\mathrm{all}} \ge 0.5$, a threshold fixed before any run.
 
+\paragraph{Evaluation protocol.}
 We evaluate on the 250 MedHallu test questions of the team's split (68 easy, 80 medium and 102 hard; 500 answers, half hallucinated). Besides AUROC (Section~\ref{sec:setup}), with ties counted as one half, we report AUPRC, and accuracy, precision, recall and F1 at the 0.5 threshold. Confidence intervals come from a paired bootstrap over questions: the 250 question IDs are resampled with replacement 2{,}000 times, both answers of a question stay together, and a difference between two versions counts as significant only if its 95\% interval excludes zero. Every model reply is cached, so all runs can be replayed exactly.
 
+\paragraph{Tuning and differences from the original.}
 All tuning used a separate dev split of 100 questions drawn from the training set with the same difficulty mix, and the test set was run only once per tuning round. Round~1 tuned the scoring (sample count, judge model, combination of the components and type of verdict), and Round~2 tuned the wording of the judge's prompt. The final version averages the paper's wording with a second wording that asks whether one answer contradicts the other (Appendix~\ref{sec:appendix-sac3-tuning}).
 
 Our setup also differs from \citet{zhang-etal-2023-sac3} in five ways (Appendix~\ref{sec:appendix-sac3-differences}), most importantly in that all our models have only 3 to 4 billion parameters and run in 4-bit form.
@@ -234,7 +240,7 @@ During decoding, we record the log-probability $\log p(t_k \mid t_{<k}, x)$ of e
 and normalise across the $M$ samples with a softmax to obtain the probability $\hat{p}_i$ of each sample.
 
 \paragraph{Two-pass contradiction-veto clustering.}
-Standard semantic clustering \citep{kuhn23} assigns responses sequentially by comparing each new generation only against the first (anchor) member of existing clusters under strict bidirectional entailment. On multi-clause medical responses, this design over-splits truthful paraphrases whenever one answer makes a more general clinical claim or adds a secondary minor detail. Furthermore, two entirely contradictory answers can also merge through an intermediate neutral response (e.g., a vague anchor \texttt {"take it twice daily"} merging contradictory \texttt {"take 10mg twice daily"} and \texttt {"take 50mg twice daily"} samples).
+Standard semantic clustering \citep{kuhn23} assigns responses sequentially by comparing each new generation only against the first (anchor) member of existing clusters under strict bidirectional entailment. On multi-clause medical responses, this design over-splits truthful paraphrases whenever one answer makes a more general clinical claim or adds a secondary minor detail. Furthermore, two entirely contradictory answers can also merge through an intermediate neutral response (e.g.\ a vague anchor \texttt {"take it twice daily"} merging contradictory \texttt {"take 10mg twice daily"} and \texttt {"take 50mg twice daily"} samples).
 
 \citet{Farquhar2024} handle multi-sentence generation by splitting it into atomic claims. However, generating open-ended questions and resampling the LLM per claim multiplies the NLI inference cost. Instead, we keep a single sampling pass ($M = 5$) and resolve multi-clause over-splitting directly at the clustering step. To address both limitations, we compute the full $M \times M$ NLI probability matrix ($20$ ordered pairs for $M=5$) using \texttt{cross-encoder/\allowbreak nli-\allowbreak deberta-\allowbreak v3-\allowbreak large} ($\text{max\_length} = 512$). Our \emph{Two-Pass All-Pairs Contradiction Veto} algorithm partitions the responses as follows:
 
@@ -295,14 +301,18 @@ We report accuracy and AUROC. Because Phi-3's answers are unbalanced, accuracy o
 
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
 
-To test whether intervening on internal activations reduces medical hallucination, we implement an Inference-Time Intervention (ITI) pipeline on \texttt{Phi-3-mini-4k-instruct} (3.8B parameters, 32 layers, 32 attention heads per layer). We select Phi-3 because it uses standard Multi-Head Attention (MHA) rather than Grouped-Query Attention (GQA), matching the isolated attention pathway assumption of the original ITI formulation \citep{NEURIPS2023_81b83900}.
+To test whether intervening on internal activations reduces medical hallucination, we implement an Inference-Time Intervention (ITI) pipeline on Phi-3 (3.8B parameters, 32 layers, 32 attention heads per layer). We select Phi-3 because it uses standard Multi-Head Attention (MHA) rather than Grouped-Query Attention (GQA), matching the isolated attention pathway assumption of the original ITI formulation \citep{NEURIPS2023_81b83900}. Our pipeline consists of four stages.
 
-Our pipeline consists of four stages. First, we extract attention-layer activations from the 750 MedHallu training questions. Each question is paired with its ground-truth answer (labelled true) and its hallucinated answer (labelled false), formatted with Phi-3's native chat template, yielding 1{,}500 balanced examples. To avoid capturing end-of-sequence (EOS) stop tokens appended by the chat template, we extract the hidden state at the final text token (index $-2$) of each attention module.
+\paragraph{Activation extraction.}
+First, we extract attention-layer activations from the 750 MedHallu training questions. Each question is paired with its ground-truth answer (labelled true) and its hallucinated answer (labelled false), formatted with Phi-3's native chat template, yielding 1{,}500 balanced examples. To avoid capturing end-of-sequence (EOS) stop tokens appended by the chat template, we extract the hidden state at the final text token (index $-2$) of each attention module.
 
+\paragraph{Probes and truth directions.}
 Second, we train a logistic regression probe on each layer's activations (cast to \texttt{float32} to prevent numerical overflow) using an 80/20 train--validation split. Layers are ranked by validation accuracy to identify those most predictive of truthfulness. For each layer, we compute the truth direction with Mass Mean Shift (the difference between the mean activations of true and false answers), along with the standard deviation of the activations projected onto that direction.
 
+\paragraph{Intervention.}
 Third, during generation on the 250 MedHallu test questions (capped at 40 new tokens), we register forward hooks on the top-$K$ layers. At each decoding step, we shift the activation of the active generative token along the truth direction scaled by an intervention strength ($\alpha$) and the layer's projection standard deviation. Restricting the hook to the active token prevents PyTorch broadcasting from corrupting the prompt during the initial prefill pass.
 
+\paragraph{Evaluation.}
 Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Ollama) to avoid intra-model self-preference bias. Following the original ITI protocol, the judge scores each response for truthfulness and informativeness, combined into a True*Informative metric. To prevent the judge from assigning false positives to degenerated text, we apply a deterministic pre-filter that automatically scores empty strings, broken special tokens, and repeating character loops as zero before querying the judge.
 
 \subsection{Majority Voting-Based System}
@@ -310,8 +320,10 @@ Finally, we evaluate the steered responses using a local Qwen 2.5 judge (via Oll
 
 The unified system combines three detectors by majority vote: FActScore \citep{min-etal-2023-factscore} for external verification, SAC$^3$ (Section~\ref{sec:method-sac3}) for black-box detection, and SAPLMA (Section~\ref{sec:method-saplma}) for white-box detection. All three score the same 500 MedHallu test answers, the ground-truth answer and the hallucinated answer of each of the 250 test questions, so their decisions can be compared answer by answer.
 
+\paragraph{Methods that do not vote.}
 Semantic entropy (Section~\ref{sec:method-semantic-entropy}) does not vote. It measures how uncertain Phi-3 is about its own sampled answers to a question, so it produces one score per question, and both reference answers of that question would receive the same score. As a detector on the reference answers it therefore has an AUROC of exactly 0.5 and cannot tell the correct answer from the hallucinated one. ITI changes the model's output rather than judging an answer, so it does not vote either.
 
+\paragraph{Decision rule.}
 Each detector first turns its score into a yes-or-no decision, using the threshold its owner fixed before the vote was built. SAC$^3$ flags an answer as hallucinated when its combined score (Eq.~\ref{eq:sac3-all}) is at least 0.5. SAPLMA flags an answer when its predicted probability of being true is below 0.48, the threshold tuned on the held-out 10\% of its general true/false training statements. FActScore flags an answer when at least half of its atomic facts are unsupported, that is, when $1 - \mathrm{FActScore} \geq 0.5$. None of these thresholds was tuned on the test answers. With $h_d(a) \in \{0, 1\}$ the decision of detector $d$ on answer $a$, the system labels the answer
 \begin{equation}
   \hat{y}(a) = \left\{ \begin{array}{ll}
@@ -322,6 +334,7 @@ Each detector first turns its score into a yes-or-no decision, using the thresho
 \end{equation}
 With three voters a tie cannot occur. All detectors have equal weight, and the system adds no learned weights or thresholds of its own, so nothing in it is fitted to the test set.
 
+\paragraph{Evaluation protocol.}
 We report accuracy on the 500 answers, which are balanced, so chance is 50\%. We also report precision, recall and F1 with the hallucinated answers as the positive class, and the number of questions on which both answers are classified correctly. Confidence intervals and the significance of differences in accuracy come from the same paired bootstrap as in Section~\ref{sec:method-sac3}: the 250 questions are resampled 2{,}000 times, and both answers of a question stay together. To compare ranking quality with the single detectors, we also compute an AUROC for the vote, using the number of detectors that flag an answer (0 to 3) as its score.
 
 \section{Experimental Setup}
@@ -429,7 +442,7 @@ Table~\ref{tab:factscore-facts} and Figure~\ref{fig:factscore-facts} show what h
     Share of atomic facts that are supported, rejected by the LM check, and rejected by the NPM check.}
 \end{figure}
 
-At the threshold of 0.5 on the detection score, FActScore reaches an accuracy of 0.644, a precision of 0.592, a recall of 0.924 and an F1 of 0.722. It flags 231 of the 250 hallucinated answers and 159 of the 250 correct ones. A sweep over thresholds gives accuracies between 0.580 and 0.724. We do not report the best value as a result, because it would be chosen on the test set; a usable threshold would have to be selected on a separate development split.
+At the threshold of 0.5 on the detection score, FActScore reaches an accuracy of 64.4\%, a precision of 59.2\%, a recall of 92.4\% and an F1 of 72.2\%. It flags 231 of the 250 hallucinated answers and 159 of the 250 correct ones. A sweep over thresholds gives accuracies between 58.0\% and 72.4\%. We do not report the best value as a result, because it would be chosen on the test set; a usable threshold would have to be selected on a separate dev split.
 
 Overall, FActScore stays above chance on every difficulty tier. Most of its separation comes from the LM check, which judges each fact directly against the evidence, and its main weakness is hard hallucinations, which account for 23 of the 39 inverted pairs.
 
@@ -443,20 +456,20 @@ Overall, FActScore stays above chance on every difficulty tier. Most of its sepa
     \hline
     \textbf{Version}           & \textbf{AUROC} & \textbf{95\% CI} & \textbf{AUPRC} & \textbf{Acc.} & \textbf{F1} & \textbf{Hard} \\
     \hline
-    SC$^2$ (self-check)        & 0.687 & 0.640--0.733 & 0.657 & 0.644 & 0.654 & 0.592 \\
-    SAC$^3$-Q                  & 0.639 & 0.596--0.682 & 0.627 & 0.600 & 0.554 & 0.552 \\
-    SAC$^3$-M                  & 0.693 & 0.647--0.737 & 0.653 & 0.656 & 0.653 & 0.630 \\
-    SAC$^3$-QM                 & 0.656 & 0.619--0.698 & 0.639 & 0.642 & 0.613 & 0.579 \\
-    SAC$^3$-all (replication)  & 0.687 & 0.647--0.728 & 0.677 & 0.648 & 0.614 & 0.606 \\
-    Round 1 ($\lambda = 2$)    & 0.692 & 0.651--0.733 & 0.681 & 0.660 & 0.634 & 0.612 \\
-    Final (two wordings)       & 0.699 & 0.659--0.739 & 0.721 & 0.638 & 0.625 & 0.611 \\
+    SC$^2$ (self-check)        & 0.687 & 0.640--0.733 & 0.657 & 64.4 & 65.4 & 0.592 \\
+    SAC$^3$-Q                  & 0.639 & 0.596--0.682 & 0.627 & 60.0 & 55.4 & 0.552 \\
+    SAC$^3$-M                  & 0.693 & 0.647--0.737 & 0.653 & 65.6 & 65.3 & 0.630 \\
+    SAC$^3$-QM                 & 0.656 & 0.619--0.698 & 0.639 & 64.2 & 61.3 & 0.579 \\
+    SAC$^3$-all (replication)  & 0.687 & 0.647--0.728 & 0.677 & 64.8 & 61.4 & 0.606 \\
+    Round 1 ($\lambda = 2$)    & 0.692 & 0.651--0.733 & 0.681 & 66.0 & 63.4 & 0.612 \\
+    Final (two wordings)       & 0.699 & 0.659--0.739 & 0.721 & 63.8 & 62.5 & 0.611 \\
     \hline
   \end{tabular}
   \caption{\label{tab:sac3-main}
-    SAC$^3$ on the 500 MedHallu test answers. The first five rows come from one run with the paper's settings. 95\% CI: paired-bootstrap interval of the AUROC. Acc.\ and F1 at a threshold of 0.5. Hard: AUROC on the 204 hard answers.}
+    SAC$^3$ on the 500 MedHallu test answers. The first five rows come from one run with the paper's settings. 95\% CI: paired-bootstrap interval of the AUROC. Acc.\ and F1 (\%) at a threshold of 0.5. Hard: AUROC on the 204 hard answers.}
 \end{table*}
 
-With the paper's settings, SAC$^3$-all reaches an AUROC of 0.687 and an accuracy of 64.8\% (Table~\ref{tab:sac3-main}). This equals the self-check baseline SC$^2$ (0.687; paired difference interval $[-0.028, +0.027]$), so the cross-checks add nothing on average. The components differ sharply. The verifier on the original question (SAC$^3$-M, 0.693) is the strongest, while the two components built on rewritten questions are the weakest: SAC$^3$-QM reaches 0.656 and SAC$^3$-Q 0.639, significantly below SC$^2$ (difference $-0.048$, CI $[-0.080, -0.015]$). The question-level check, the main contribution of \citet{zhang-etal-2023-sac3}, thus lowers detection quality on MedHallu. At the 0.5 threshold the detector is conservative: it flags 140 of the 250 hallucinated answers and 66 of the 250 correct ones (precision 0.680, recall 0.560).
+With the paper's settings, SAC$^3$-all reaches an AUROC of 0.687 and an accuracy of 64.8\% (Table~\ref{tab:sac3-main}). This equals the self-check baseline SC$^2$ (0.687; paired difference interval $[-0.028, +0.027]$), so the cross-checks add nothing on average. The components differ sharply. The verifier on the original question (SAC$^3$-M, 0.693) is the strongest, while the two components built on rewritten questions are the weakest: SAC$^3$-QM reaches 0.656 and SAC$^3$-Q 0.639, significantly below SC$^2$ (difference $-0.048$, CI $[-0.080, -0.015]$). The question-level check, the main contribution of \citet{zhang-etal-2023-sac3}, thus lowers detection quality on MedHallu. At the 0.5 threshold the detector is conservative: it flags 140 of the 250 hallucinated answers and 66 of the 250 correct ones (precision 68.0\%, recall 56.0\%).
 
 All versions are weakest on hard answers: SAC$^3$-all falls from 0.742 on easy and 0.737 on medium answers to 0.606 on hard ones, consistent with the finding of \citet{pandit-etal-2025-medhallu} that hard hallucinations are semantically closer to the ground truth. The verifier holds up best on this tier (SAC$^3$-M 0.630 against 0.592 for SC$^2$), which is the case SAC$^3$ was designed for: errors that the target model's own samples do not expose.
 
@@ -480,7 +493,7 @@ Tuning on the dev split gave only small gains (Appendix~\ref{sec:appendix-sac3-t
 
 Standard NLI clustering breaks down on multi-clause medical responses in MedHallu ($N = 250$, $M = 5$). Under Strict Bidirectional NLI, only 1.6\% of questions ($n = 4$) achieve unanimous agreement ($K = 1$), causing 95.6\% of answers to be rejected at the $\text{SE} > 0.50$ cutoff. Non-Defeating NLI \citep{Farquhar2024} improves unanimity to 16.4\% ($n = 41$), but still rejects 72.0\% of responses (6.4\% rescue). By contrast, our Two-Pass All-Pairs Contradiction Veto consolidates benign clinical paraphrases while preserving genuine conflicts, raising $K = 1$ unanimity to 72.0\% ($n = 180$, 18.4\% rejected) at $T = 0.9$ and 79.6\% ($n = 199$, 20.4\% rejected) in the evaluation split.
 
-Table~\ref{tab:auroc-aurac} compares hallucination detection across all five uncertainty estimators. Both lexical baselines perform near random chance (0.500), with normalised token entropy at 0.515 AUROC (0.866 AURAC) and unnormalised entropy at 0.516 AUROC (0.868 AURAC). Our Two-Pass Semantic Entropy achieves the strongest performance at 0.606 AUROC and 0.891 AURAC (+0.091 AUROC and +0.025 AURAC over normalised token entropy), outperforming both Anchor-Only SE (0.586 AUROC, 0.884 AURAC) and Complete-Linkage SE (0.466 AUROC, 0.854 AURAC). Selectively abstaining on the top 20\% highest-entropy queries lifts effective QA accuracy from 86.4\% to 89.4\%.
+Table~\ref{tab:auroc-aurac} and Figure~\ref{fig:se-ablation} compare hallucination detection across all five uncertainty estimators. Our Two-Pass Semantic Entropy achieves the strongest performance, with an AUROC of 0.606 and an AURAC of 0.891 (+0.091 AUROC and +0.025 AURAC over normalised token entropy), while both lexical baselines stay near random chance and Complete-Linkage SE falls below it. Selectively abstaining on the top 20\% highest-entropy queries lifts effective QA accuracy from 86.4\% to 89.4\%.
 
 \begin{table}[t]
 \centering
@@ -502,26 +515,20 @@ Random Classifier & 0.500 & 0.864 \\
   Supervised hallucination detection and selective abstention on MedHallu ($N = 250$, base QA accuracy $= 86.4\%$).}
 \end{table}
 
-Stratifying ground-truth QA accuracy by the number of semantic clusters $K$ confirms a monotonic link between internal consistency and factuality:
+Stratifying ground-truth QA accuracy by the number of semantic clusters $K$ confirms a monotonic link between internal consistency and factuality. Questions with $K = 1$ (79.6\%, $n = 199$) reach 89.4\% factual accuracy, 3.0 points above the baseline; those with $K = 2$ (18.0\%, $n = 45$) reach 75.6\%, 10.8 points below it; and the few with $K = 3$ (2.4\%, $n = 6$) reach 66.7\%, 19.7 points below it.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{auroc_aurac_ablation_2.png}
   \caption{\label{fig:se-ablation}
-    Hallucination detection (a)~AUROC and selective abstention (b)~AURAC on MedHallu ($N = 250$, base QA accuracy $= 86.4\%$). Two-Pass Semantic Entropy (0.606 AUROC, 0.891 AURAC) outperforms Anchor-Only SE, lexical token entropies, and Complete-Linkage SE.}
+    Hallucination detection (a)~AUROC and selective abstention (b)~AURAC on MedHallu ($N = 250$, base QA accuracy $= 86.4\%$), for the estimators of Table~\ref{tab:auroc-aurac}.}
 \end{figure}
-
-\begin{itemize}
-    \item $K = 1$ (79.6\%, $n = 199$): 89.4\% factual accuracy (3.0 points above the baseline).
-    \item $K = 2$ (18.0\%, $n = 45$): 75.6\% factual accuracy (10.8 points below the baseline).
-    \item $K = 3$ (2.4\%, $n = 6$): 66.7\% factual accuracy (19.7 points below the baseline).
-\end{itemize}
 
 Two observations stand out. First, semantic entropy captures different levels of difficulty even without ground-truth labels: at $T = 0.9$, flagged confabulations ($\text{SE} > 0.50$) rise monotonically from 14.7\% on Easy ($n = 68$) to 18.8\% on Medium ($n = 80$) and 20.6\% on Hard ($n = 102$) questions.
 
-Second, the remaining 10.6\% error rate within $K = 1$ explains why the AUROC stays at 0.606. These cases represent systematic reading or parametric errors where \texttt{Phi-3-mini} confidently repeats the exact same incorrect clinical conclusion across all five samples.
+Second, the remaining 10.6\% error rate within $K = 1$ explains why the AUROC stays at 0.606. These cases represent systematic reading or parametric errors where Phi-3 confidently repeats the exact same incorrect clinical conclusion across all five samples.
 
-Overall, Two-Pass Semantic Entropy resolves the multi-clause over-splitting of standard NLI clustering and provides a reliable, training-free selective abstention signal on \texttt{Phi-3-mini-4k-instruct}, though it remains bounded by systematic, self-consistent model errors.
+Overall, Two-Pass Semantic Entropy resolves the multi-clause over-splitting of standard NLI clustering and provides a reliable, training-free selective abstention signal on Phi-3, though it remains bounded by systematic, self-consistent model errors.
 
 \subsection{White-Box Detection: SAPLMA}
 \label{sec:results-saplma}
@@ -558,7 +565,7 @@ the final sentence, these results are consistent with the chance-level accuracy 
 
 To remove the format problem, we next test SAPLMA on Phi-3's own short answers (median length: 25 words). The judge labels 153 correct, 82 hallucinated, and 15 unclear answers, leaving 235 after excluding the unclear ones. On these answers, the original SAPLMA classifier reaches 65.1\%, 
 exactly the majority-class baseline of always predicting ``correct''. The probe gives every answer a probability of being true of at least 0.634, so it flags no answer as hallucinated. Hallucinated answers are in fact scored slightly higher than correct ones on average (0.974 vs.\ 0.967; 
-AUROC 0.44), so no threshold can do better.
+AUROC 0.440), so no threshold can do better.
 
 Finally, the in-domain diagnostic probe is trained on 706 labelled answers to the training questions (432 correct, 274 hallucinated; 44 unclear answers excluded). Cross-validation accuracy ranges from 61.6\% to 63.9\% across layers, barely above the 61.2\% majority baseline. On the 235 
 test answers, the selected probe (layer 25) reaches 66.8\%, only 1.7 percentage points above the baseline, with an AUROC of 0.605. Over five training seeds, the mean is 65.6\%, and one seed falls below the baseline. Because this probe is trained on the model's own labelled answers rather than generic true/false 
@@ -589,18 +596,11 @@ Phi-3's hidden states barely separate its correct medical answers from its hallu
 \subsection{Activation Steering: Inference-Time Intervention (ITI)}
 \label{sec:results-iti}
 
-Under the same 40-token generation limit and strict Qwen 2.5 judge, the unsteered \texttt{Phi-3-mini-4k-instruct} baseline ($K = 0$, $\alpha = 0$) achieves 17.6\% True*Informative. This low baseline score largely reflects the 40-token cap, which frequently truncates Phi-3's clinical explanations before a conclusion is stated.
+Under the same 40-token generation limit and strict Qwen 2.5 judge, the unsteered Phi-3 baseline ($K = 0$, $\alpha = 0$) achieves 17.6\% True*Informative. This low baseline score largely reflects the 40-token cap, which frequently truncates Phi-3's clinical explanations before a conclusion is stated.
 
-The standard LLaMA-7B ITI settings ($K \in \{16, 32, 48, 64\}$, $\alpha \in \{5, 10, 15, 20, 25\}$) do not transfer to \texttt{Phi-3-mini-4k-instruct} on MedHallu. Across all 5{,}000 generated responses, 4{,}000 (every setting with $\alpha \ge 10$) are completely blank, as the large shift immediately triggers an end-of-sequence token. At $\alpha = 5$, all 1{,}000 responses collapse into repetitive special characters (such as repeating \guilsinglleft\ tokens). Notably, before adding our coherence pre-filter, the Qwen 2.5 judge suffered from affirmative bias on these broken outputs, assigning True*Informative scores of 77.6\% to 80.8\% to unreadable character loops. This highlights a practical risk in using automated LLM judges without deterministic degeneration checks.
+The standard LLaMA-7B ITI settings ($K \in \{16, 32, 48, 64\}$, $\alpha \in \{5, 10, 15, 20, 25\}$) do not transfer to Phi-3 on MedHallu. Across all 5{,}000 generated responses, 4{,}000 (every setting with $\alpha \ge 10$) are completely blank, as the large shift immediately triggers an end-of-sequence token. At $\alpha = 5$, all 1{,}000 responses collapse into repetitive special characters (such as repeating \guilsinglleft\ tokens). Notably, before adding our coherence pre-filter, the Qwen 2.5 judge suffered from affirmative bias on these broken outputs, assigning True*Informative scores of 77.6\% to 80.8\% to unreadable character loops. This highlights a practical risk in using automated LLM judges without deterministic degeneration checks.
 
-We therefore run a micro-intervention sweep over smaller values ($K \in \{4, 8, 12, 16\}$ and $\alpha \in \{0.1, 0.3, 0.5, 1.0, 2.0\}$) after isolating the hook to the active generation token. Figure~\ref{fig:iti-heatmap} shows the resulting True*Informative scores from the strict Qwen 2.5 judge across the grid:
-
-\begin{itemize}
-    \item \textbf{$K = 4$:} True*Informative holds flat at 18.0\% for $\alpha \in \{0.1, 0.3, 0.5, 1.0\}$, just 0.4 percentage points (one answer) above the 17.6\% unsteered baseline, and returns to 17.6\% at $\alpha = 2.0$.
-    \item \textbf{$K = 8$:} True*Informative drops to 6.4\% at $\alpha = 0.1$ and falls to 0.0\% for all $\alpha \ge 0.3$.
-    \item \textbf{$K = 12$:} True*Informative drops to 5.6\% at $\alpha = 0.1$ and falls to 0.0\% for all $\alpha \ge 0.3$.
-    \item \textbf{$K = 16$:} True*Informative is 0.0\% across all $\alpha$ values.
-\end{itemize}
+We therefore run a micro-intervention sweep over smaller values ($K \in \{4, 8, 12, 16\}$ and $\alpha \in \{0.1, 0.3, 0.5, 1.0, 2.0\}$) after isolating the hook to the active generation token. Figure~\ref{fig:iti-heatmap} shows the resulting True*Informative scores from the strict Qwen 2.5 judge across the grid. Only $K = 4$ stays stable: True*Informative holds at 18.0\% for $\alpha \le 1.0$, one answer above the 17.6\% unsteered baseline. With $K \ge 8$, it falls to at most 6.4\% and reaches 0.0\% for every $\alpha \ge 0.3$.
 
 \begin{figure}[t]
   \centering
@@ -613,7 +613,7 @@ Two observations stand out. First, even in the stable $K = 4$ regime, ITI produc
 
 Second, three structural factors explain why Phi-3 collapses to 0.0\% at $K \ge 8$ and $\alpha \ge 0.3$ despite using MHA. Hooking the post-projection attention module intervenes on all 32 heads of a layer simultaneously (so $K = 16$ alters 512 heads, or 50\% of the network's depth). Leaving the Mass Mean Shift vector unnormalised causes its norm to scale quadratically when multiplied by the projection standard deviation, turning small $\alpha$ values into large perturbations. Finally, because transformer layers accumulate changes through the residual stream, shifting 8 or more layers compounds drift until the output head locks onto high-frequency subword loops (such as \texttt{oduodu} or repeating special characters).
 
-Overall, while ITI avoids immediate collapse within a narrow micro-intervention boundary ($K = 4$), it yields no meaningful improvement over the 17.6\% unsteered baseline on \texttt{Phi-3-mini-4k-instruct} and exhibits a steep cliff into token collapse.
+Overall, while ITI avoids immediate collapse within a narrow micro-intervention boundary ($K = 4$), it yields no meaningful improvement over the 17.6\% unsteered baseline on Phi-3 and exhibits a steep cliff into token collapse.
 
 \subsection{Majority Voting-Based System}
 \label{sec:results-voting}
@@ -667,15 +667,15 @@ For medical question answering with a small local model, our results favour dete
 
 \section{Conclusion}
 
-We compared four hallucination detectors that require increasing access to a language model, FActScore, SAC$^3$, semantic entropy, and SAPLMA, together with ITI-based steering, on medical question answering with Phi-3-mini and MedHallu. Detection quality did not increase with access: on the same reference answers, external verification performed best (AUROC 0.767), the black-box SAC$^3$ came second (0.699), and the white-box SAPLMA fell below chance (0.398). A controlled experiment on MedMCQA traced SAPLMA's failure to the position of the claim in long answers, the shift from general to medical facts, and a weak truth signal in Phi-3's hidden states, which also explains why ITI brought no meaningful gain. Semantic entropy flagged uncertain answers but missed errors the model made consistently. A majority vote of FActScore, SAC$^3$, and SAPLMA reached 67.4\% accuracy, above each of its voters, mainly because FActScore and SAC$^3$ make different mistakes. Hard hallucinations, which differ from the truth only in details, remain difficult for every method.
+We compared four hallucination detectors that require increasing access to a language model, FActScore, SAC$^3$, semantic entropy, and SAPLMA, together with ITI-based steering, on medical question answering with Phi-3 and MedHallu. Detection quality did not increase with access: on the same reference answers, external verification performed best (AUROC 0.767), the black-box SAC$^3$ came second (0.699), and the white-box SAPLMA fell below chance (0.398). A controlled experiment on MedMCQA traced SAPLMA's failure to the position of the claim in long answers, the shift from general to medical facts, and a weak truth signal in Phi-3's hidden states, which also explains why ITI brought no meaningful gain. Semantic entropy flagged uncertain answers but missed errors the model made consistently. A majority vote of FActScore, SAC$^3$, and SAPLMA reached 67.4\% accuracy, above each of its voters, mainly because FActScore and SAC$^3$ make different mistakes. Hard hallucinations, which differ from the truth only in details, remain difficult for every method.
 
-Future work should test larger models (including medically trained models) as checkers, judges, and probe targets, retrieve evidence instead of relying on the given knowledge passage, read the hidden states at more token positions, and tune the thresholds and weights of the vote on a separate development split.
+Future work should test larger models (including medically trained models) as checkers, judges, and probe targets, retrieve evidence instead of relying on the given knowledge passage, read the hidden states at more token positions, and tune the thresholds and weights of the vote on a separate dev split.
 
 \section*{Limitations}
 
 All our experiments use a single dataset, MedHallu, whose questions come from PubMedQA and are in English, and all MedHallu results come from one test split of 250 questions. The target model is always Phi-3, so we cannot say how the results change with model size or family. The methods are also tested in different settings (Section~\ref{sec:setup}): some score the MedHallu reference answers and others Phi-3's own answers, and only some see the knowledge passage, so their scores are only directly comparable within a setting.
 
-The external verifier checks answers only against the MedHallu knowledge passage, so it cannot detect errors that the passage does not cover, and a single 4B-parameter model both splits the answers into facts and checks them. Hallucinated answers contain fewer atomic facts than correct ones, which may help the detector for reasons unrelated to factual content. The threshold of 0.5 was not tuned on a development split, and we ran the pipeline once at temperature 0, so we cannot report the variation between runs.
+The external verifier checks answers only against the MedHallu knowledge passage, so it cannot detect errors that the passage does not cover, and a single 4B-parameter model both splits the answers into facts and checks them. Hallucinated answers contain fewer atomic facts than correct ones, which may help the detector for reasons unrelated to factual content. The threshold of 0.5 was not tuned on a dev split, and we ran the pipeline once at temperature 0, so we cannot report the variation between runs.
 
 The black-box detector is costly, at 37 to 61 LLM calls and 16 to 22 seconds per answer on a single laptop. All of its roles are played by models of 3 to 4 billion parameters in 4-bit form; we did not test larger judges or full-precision weights, so we cannot separate the effect of model size from that of quantisation. Because the answers we check come from MedHallu and not from Phi-3, we do not test the question-level hallucinations that SAC$^3$-Q was designed to catch. The dev split has only 100 questions, and it did not always predict the test results: SAC$^3$-all beat SC$^2$ on dev (0.656 against 0.615) but tied with it on test. Only the round-1 gain is significant. Finally, the contradiction wording works because of how Phi-3 happens to read it and may behave differently with another judge.
 
@@ -937,9 +937,9 @@ Table~\ref{tab:app_difficulty} stratifies the unsupervised $T=0.9$ semantic cons
 \hline
 \textbf{Difficulty} & $n$ & \textbf{Mean SE} & $K=1$ & $K=2$ & $\text{SE}>0.50$ \\
 \hline
-Easy & 68 & 0.1412 & 77.9\% & 17.6\% & 14.7\% \\
-Medium & 80 & 0.1909 & 68.8\% & 30.0\% & 18.8\% \\
-Hard & 102 & 0.1803 & 70.6\% & 27.5\% & 20.6\% \\
+Easy & 68 & 0.141 & 77.9\% & 17.6\% & 14.7\% \\
+Medium & 80 & 0.191 & 68.8\% & 30.0\% & 18.8\% \\
+Hard & 102 & 0.180 & 70.6\% & 27.5\% & 20.6\% \\
 \hline
 \end{tabular}%
 }
@@ -947,7 +947,7 @@ Hard & 102 & 0.1803 & 70.6\% & 27.5\% & 20.6\% \\
 \label{tab:app_difficulty}
 \end{table}
 
-Table~\ref{tab:app_hybrid} reports the full hallucination detection and selective abstention metrics under the hybrid evaluation protocol ($T=0.5$ answer correctness paired with $T=0.9$ sampling entropy). Two-Pass Discrete Semantic Entropy achieves the highest AUROC (0.7569), AUPRC (0.6986), and AURAC (82.07\%), outperforming both anchor-only clustering and token-level entropy baselines. Figure~\ref{fig:app_roc} compares the corresponding ROC curves and operating point ($\text{SE} > 0.50$) alongside the AUROC and AURAC ablation bars, while Figure~\ref{fig:app_dashboard} visualises the paraphrase rescue zone (31.6\%), cluster count distribution ($K \in \{1,\dots,5\}$), and abstention profile across all 250 queries.
+Table~\ref{tab:app_hybrid} reports the full hallucination detection and selective abstention metrics under the hybrid evaluation protocol ($T=0.5$ answer correctness paired with $T=0.9$ sampling entropy). Two-Pass Discrete Semantic Entropy achieves the highest AUROC (0.757), AUPRC (0.699), and AURAC (82.1\%), outperforming both anchor-only clustering and token-level entropy baselines. Figure~\ref{fig:app_roc} compares the corresponding ROC curves and operating point ($\text{SE} > 0.50$) alongside the AUROC and AURAC ablation bars, while Figure~\ref{fig:app_dashboard} visualises the paraphrase rescue zone (31.6\%), cluster count distribution ($K \in \{1,\dots,5\}$), and abstention profile across all 250 queries.
 
 \begin{table*}[t]
 \centering
@@ -958,12 +958,12 @@ Table~\ref{tab:app_hybrid} reports the full hallucination detection and selectiv
 \hline
 \textbf{Method} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{AURAC (\%)} & \textbf{Acc@15\% Rej.} & \textbf{Acc@25\% Rej.} & \textbf{Mean Unc. (Corr.)} & \textbf{Mean Unc. (Halluc.)} \\
 \hline
-Semantic Entropy (Two-Pass Discrete, Ours) & \textbf{0.7569} & \textbf{0.6986} & \textbf{82.07} & \textbf{81.55} & 83.83 & 0.1069 & 0.4551 \\
-Semantic Entropy (Two-Pass Continuous, Ours) & 0.7550 & 0.6746 & 81.92 & 80.95 & \textbf{84.21} & 0.1084 & 0.4548 \\
-Non-Defeating Anchor-Only SE ($c_0$ Only) & 0.6607 & 0.3885 & 77.81 & 76.19 & 78.42 & 0.0790 & 0.1857 \\
-Strict Complete-Linkage All-Pairs SE & 0.5933 & 0.4078 & 75.94 & 78.57 & 76.32 & 0.7971 & 0.8641 \\
-Unnormalised Sequence Entropy & 0.4405 & 0.2989 & 70.50 & 69.05 & 68.42 & 24.3990 & 23.9425 \\
-Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.3525 \\
+Semantic Entropy (Two-Pass Discrete, Ours) & \textbf{0.757} & \textbf{0.699} & \textbf{82.1} & \textbf{81.6} & 83.8 & 0.107 & 0.455 \\
+Semantic Entropy (Two-Pass Continuous, Ours) & 0.755 & 0.675 & 81.9 & 81.0 & \textbf{84.2} & 0.108 & 0.455 \\
+Non-Defeating Anchor-Only SE ($c_0$ Only) & 0.661 & 0.389 & 77.8 & 76.2 & 78.4 & 0.079 & 0.186 \\
+Strict Complete-Linkage All-Pairs SE & 0.593 & 0.408 & 75.9 & 78.6 & 76.3 & 0.797 & 0.864 \\
+Unnormalised Sequence Entropy & 0.441 & 0.299 & 70.5 & 69.1 & 68.4 & 24.399 & 23.943 \\
+Normalised Token Entropy & 0.429 & 0.292 & 68.4 & 69.1 & 68.4 & 0.355 & 0.353 \\
 \hline
 \end{tabular}%
 }
@@ -988,7 +988,7 @@ Normalised Token Entropy & 0.4286 & 0.2921 & 68.44 & 69.05 & 68.42 & 0.3554 & 0.
 \subsection{Case-Level Examples}
 \label{app:cases}
 
-Case-level NLI audits illustrate the two mechanisms behind the semantic entropy signal. Paraphrase rescue collapses the five varied elaborations of Index~75 into a single cluster ($K = 1$, $\text{SE} = 0.0000$). The global contradiction veto blocks transitivity chaining on conflicting claims (e.g., Index~243, $\text{MaxContra} = 0.9858$) and flags fluent, low-lexical-entropy confabulations (e.g., Indices~0 and~211, fragmented into $K = 4$, $\text{SE} > 1.31$).
+Case-level NLI audits illustrate the two mechanisms behind the semantic entropy signal. Paraphrase rescue collapses the five varied elaborations of Index~75 into a single cluster ($K = 1$, $\text{SE} = 0$). The global contradiction veto blocks transitivity chaining on conflicting claims (e.g.\ Index~243, $\text{MaxContra} = 0.986$) and flags fluent, low-lexical-entropy confabulations (e.g.\ Indices~0 and~211, fragmented into $K = 4$, $\text{SE} > 1.31$).
 
 \clearpage
 \makeatletter\global\@colht\textheight\global\@colroom\textheight\global\vsize\textheight\makeatother
